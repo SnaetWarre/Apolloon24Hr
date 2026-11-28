@@ -949,6 +949,7 @@ fn choose_file(s: &mut State, tx: &mut Tx, purpose: FilePurpose) {
         move |s: &mut State, result, _| match result {
             Ok(Some(path)) => {
                 let sender = s.file_tx.clone();
+                let wake = s.transport_wake.lock().unwrap().ordinary.clone();
                 std::thread::spawn(move || {
                     let result = (|| {
                         if std::fs::metadata(&path).map_err(|e| e.to_string())?.len()
@@ -967,6 +968,7 @@ fn choose_file(s: &mut State, tx: &mut Tx, purpose: FilePurpose) {
                         ))
                     })();
                     let _ = sender.send(result);
+                    if let Some(wake) = wake { wake(); }
                 });
             }
             Ok(None) => {}
@@ -992,6 +994,7 @@ fn choose_file(s: &mut State, _: &mut Tx, purpose: FilePurpose) {
             FilePurpose::Reference => ".json,.txt,application/json,text/plain",
         });
         let sender = s.file_tx.clone();
+        let wake = s.transport_wake.lock().unwrap().ordinary.clone();
         let source = input.clone();
         let change = Closure::once_into_js(move |_: web_sys::Event| {
             let file = source.files().and_then(|f| f.get(0));
@@ -1011,6 +1014,7 @@ fn choose_file(s: &mut State, _: &mut Tx, purpose: FilePurpose) {
                         .map_err(|_| "Het bestand kon niet gelezen worden.".to_string())
                 };
                 let _ = sender.send(result);
+                if let Some(wake) = wake { wake(); }
             });
         });
         input.set_hidden(true);
@@ -1381,6 +1385,15 @@ fn setup(s: &mut State, waker: rune::Waker) {
         wakes.ordinary = Some(waker.clone());
         wakes.urgent = s.urgent_state_wake.clone();
         if wakes.urgent.is_some() { wakes.applied(&s.snapshot); }
+    }
+    // Back and forward in the browser change the route outside the app: look at it right away.
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::{JsCast, closure::Closure};
+        let wake = waker.clone();
+        let popstate = Closure::<dyn Fn()>::new(move || wake());
+        web_sys::window().unwrap().set_onpopstate(Some(popstate.as_ref().unchecked_ref()));
+        popstate.forget();
     }
     waker();
     let cache = rune::ImageCache::new(waker);
