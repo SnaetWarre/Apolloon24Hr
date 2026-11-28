@@ -93,7 +93,6 @@ enum Drop {
 struct DragState {
     id: String,
     active: bool,
-    at: [f32; 2],
     grab: [f32; 2],
     over: Option<Drop>,
 }
@@ -1655,7 +1654,6 @@ fn drag(s: &mut State, id: &str, d: &mut rune::Drag, tx: &mut Tx) {
             s.queue_page.drag = Some(DragState {
                 id: id.into(),
                 active: false,
-                at,
                 grab: [d.start_x, d.start_y],
                 over: None,
             });
@@ -1664,7 +1662,6 @@ fn drag(s: &mut State, id: &str, d: &mut rune::Drag, tx: &mut Tx) {
             let over = target(s, id, at);
             s.queue_page.card_at.set([at[0] - 24.0, at[1] - 26.0]);
             if let Some(g) = &mut s.queue_page.drag {
-                g.at = at;
                 let start = !g.active && (d.dx * d.dx + d.dy * d.dy).sqrt() >= DRAG_START;
                 if start {
                     g.active = true;

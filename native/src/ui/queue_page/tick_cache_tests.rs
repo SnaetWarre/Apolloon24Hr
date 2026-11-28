@@ -128,5 +128,6 @@ fn the_card_in_hand_follows_the_pointer_without_a_rebuild() {
     }
     let last = rt.find("queue-drag-card").expect("the card in hand");
     assert_eq!(VIEWS.with(|v| v.get()), before, "moving over the same spot rebuilds nothing");
+    assert!(rt.live_only_warnings().is_empty(), "{:?}", rt.live_only_warnings());
     assert!((last.0 - first.0 - 5.0).abs() < 0.5 && (last.1 - first.1 - 5.0).abs() < 0.5, "{first:?} -> {last:?}");
 }
