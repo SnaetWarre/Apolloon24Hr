@@ -1765,7 +1765,8 @@ mod tests {
         server.join().unwrap();
     }
     fn update(rt: &mut Runtime<State>, predicate: impl Fn(&State) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        // Long enough for a loaded CI runner: a step can wait out one server poll cycle.
+        let deadline = Instant::now() + Duration::from_secs(15);
         while !predicate(&rt.state) {
             assert!(
                 Instant::now() < deadline,
@@ -1928,9 +1929,11 @@ mod tests {
                 )
         );
         click(&mut rt, "burgie");
-        update(&mut rt, |s| {
-            !s.busy && s.history["events"].as_array().is_some_and(|a| a.len() == 1)
-        });
+        // Beheer › Publiek asks for no lap history, so whether the event shows up there depends on
+        // which came first, the first full fetch or the first poll: read what was saved instead.
+        let events = |db: &Arc<Mutex<crate::db::Db>>| db.lock().unwrap().rows("SELECT id FROM race_events", &[]).unwrap().len();
+        update(&mut rt, |s| !s.busy && s.notice.starts_with("Burgie gepakt opgeslagen"));
+        assert_eq!(events(&db), 1);
         click(&mut rt, "burgie");
         update(&mut rt, |s| !s.busy);
         assert_eq!(
@@ -2033,6 +2036,15 @@ mod tests {
         rt.update(|s, _| s.confirm = None);
         click(&mut rt, "welcome-import");
         assert_eq!((rt.state.page, rt.state.admin_section), (8, 0));
+    }
+    #[test]
+    fn the_fastest_clock_sample_wins_and_a_slow_one_still_beats_none() {
+        // (sent, answered, server): the 100 ms round trip is used over the 2 s one.
+        assert_eq!(clock_offset([(0, 2000, 61_000), (5000, 5100, 65_050)]), Some(60_000));
+        // A loaded browser that only got slow answers still learns the server clock.
+        assert_eq!(clock_offset([(0, 2400, 61_200)]), Some(60_000));
+        // Nothing usable: no answer, or one slower than three seconds.
+        assert_eq!(clock_offset([(0, 4000, 62_000), (0, 10, 0)]), None);
     }
     #[test]
     fn disk_and_database_sizes_redraw_only_the_screen_that_prints_them() {
@@ -3072,11 +3084,13 @@ fn label_badge(value: &Value, s: &State) -> El {
             .color(tok::theme(s.dark).text),
     )
 }
-/// Estimate the server clock at the midpoint of the fastest request.
+/// Estimate the server clock at the midpoint of the fastest request. A slow answer still counts
+/// when it is the only one: half its round trip is a far smaller error than the browser's own
+/// clock, which can be minutes off, and without any offset a press would be stamped with that.
 fn clock_offset(samples: impl IntoIterator<Item = (i64, i64, i64)>) -> Option<i64> {
     samples
         .into_iter()
-        .filter(|&(before, after, server)| server > 0 && (0..=1000).contains(&(after - before)))
+        .filter(|&(before, after, server)| server > 0 && (0..=3000).contains(&(after - before)))
         .min_by_key(|&(before, after, _)| after - before)
         .map(|(before, after, server)| server - (before + (after - before) / 2))
 }
