@@ -148,26 +148,13 @@ struct Pal {
     t: tok::Tones,
 }
 fn pal(dark: bool) -> Pal {
-    use rune::oklch;
     let th = tok::theme(dark);
     Pal {
-        brand: oklch(0.57, 0.2, 264.0),
-        brand_hover: if dark {
-            oklch(0.61, 0.2, 264.0)
-        } else {
-            oklch(0.52, 0.2, 264.0)
-        },
-        brand_ink: if dark {
-            oklch(0.72, 0.14, 262.0)
-        } else {
-            oklch(0.5, 0.19, 264.0)
-        },
-        brand_wash: if dark {
-            oklch(0.263, 0.036, 250.9)
-        } else {
-            oklch(0.963, 0.015, 248.0)
-        },
-        on_brand: oklch(1.0, 0.0, 0.0),
+        brand: tok::brand(dark).fill,
+        brand_hover: tok::brand(dark).hover,
+        brand_ink: tok::brand(dark).ink,
+        brand_wash: tok::brand(dark).wash,
+        on_brand: tok::brand(dark).on,
         surface: th.card,
         line: th.card_border,
         ink: th.text,

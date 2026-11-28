@@ -497,7 +497,7 @@ fn footer(s: &State) -> El {
         if alarming {
             words = words.child(
                 text(detail)
-                    .font(rune::TextStyle::new(12.5, 400.0).lh(18.75))
+                    .font(rune::TextStyle::new(12.5, 400.0).features("'tnum' 1").lh(18.75))
                     .color(c.ink2)
                     .wrap()
                     .min_w(0.0),
@@ -617,7 +617,7 @@ pub(super) fn header_meta(s: &State) -> Option<El> {
         3 => Some(super::analysis_page::header_meta(s)),
         2 => Some(
             text(format!("Rondes in de race: {}", super::timing_page::race_lap_total(s)))
-                .font(rune::TextStyle::new(12.5, 400.0))
+                .font(rune::TextStyle::new(12.5, 400.0).features("'tnum' 1"))
                 .color(c.ink3),
         ),
         4 => Some(header_tag(
@@ -657,7 +657,7 @@ pub(super) fn header_tag(value: &str, partial: bool, live: bool, dark: bool) -> 
     }
     tag.child(
         text(value.to_string())
-            .font(rune::TextStyle::new(12.0, 500.0))
+            .font(rune::TextStyle::new(12.0, 500.0).features("'tnum' 1"))
             .color(ink),
     )
 }
@@ -715,7 +715,7 @@ pub(super) fn header_button(key: &str, label: &str, glyph: Option<&'static str>,
     }
     b.child(
         text(label.to_string())
-            .font(rune::TextStyle::new(13.0, 500.0))
+            .font(rune::TextStyle::new(13.0, 500.0).features("'tnum' 1"))
             .color(t.text),
     )
 }

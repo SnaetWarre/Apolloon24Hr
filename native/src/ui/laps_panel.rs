@@ -448,7 +448,7 @@ fn small_button(
     dark: bool,
     f: impl Fn(&mut State) + 'static,
 ) -> El {
-    button(key, title, dark, f).px(10.0).py(6.0)
+    button(key, title, dark, f).px(10.0).h(28.0)
 }
 
 pub(super) fn panel(st: &State) -> El {
@@ -826,7 +826,7 @@ fn fix_panel(st: &State, r: &Review, selected: Option<&Value>) -> El {
             .border_sides([1.0, 0.0, 0.0, 0.0], t.card_border)
             .child(
                 text("Iets anders mis met deze ronde?")
-                    .font(rune::TextStyle::new(14.0, 600.0))
+                    .font(rune::TextStyle::new(14.0, 600.0).features("'tnum' 1"))
                     .color(t.text)
                     .pt(10.0),
             )
@@ -1009,14 +1009,14 @@ fn press_editor(
                 }
                 line = line.child(
                     text(lap_duration(now_ms))
-                        .font(rune::TextStyle::new(13.0, 600.0))
+                        .font(rune::TextStyle::new(13.0, 600.0).features("'tnum' 1"))
                         .color(t.text),
                 );
             }
             None => {
                 line = line.child(
                     text("loopt nu")
-                        .font(rune::TextStyle::new(13.0, 600.0))
+                        .font(rune::TextStyle::new(13.0, 600.0).features("'tnum' 1"))
                         .color(t.text),
                 )
             }
