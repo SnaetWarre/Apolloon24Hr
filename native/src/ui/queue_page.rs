@@ -106,6 +106,8 @@ pub(super) struct Page {
     toast: Option<(String, i64)>,
     error: String,
     drag: Option<DragState>,
+    /// Where the card in hand is: moved without a rebuild while the drop target stays the same.
+    card_at: rune::Live<[f32; 2]>,
     rects: HashMap<String, [f32; 4]>,
     window_h: f32,
     registrations: Value,
@@ -128,6 +130,7 @@ impl Default for Page {
             toast: None,
             error: String::new(),
             drag: None,
+            card_at: rune::Live::new([0.0, 0.0]),
             rects: HashMap::new(),
             window_h: 768.0,
             registrations: Value::Null,
@@ -1344,11 +1347,24 @@ fn empty(s: &State, message: &str) -> El {
 fn runner_row(s: &State, r: &Value, b: &Board, drop: Option<&(String, Drop)>) -> El {
     let id = st(r, "id");
     let key = format!("queue-card-{id}");
-    let build = || runner_row_uncached(s, r, b, drop);
-    if drop.is_some() || s.queue_page.drag.as_ref().is_some_and(|d| d.active) {
-        return build().key(key);
-    }
-    rune::memo(key, (r, b.positions.get(id), lane_shape(s, r), s.dark, s.connected, s.busy, s.logos.len()), build)
+    // A drag changes a row only when it is the row in hand or the one the card would land next to.
+    let role = drag_role(s, id, b, drop);
+    let build = || runner_row_uncached(s, r, b, role);
+    rune::memo(key, (r, b.positions.get(id), lane_shape(s, r), role, s.dark, s.connected, s.busy, s.logos.len()), build)
+}
+/// During a drag: whether this row is the one in hand, and on which edge of it the card would
+/// land (`Some(true)` above).
+fn drag_role(s: &State, id: &str, b: &Board, drop: Option<&(String, Drop)>) -> (bool, Option<bool>) {
+    let dragging = s.queue_page.drag.as_ref().is_some_and(|d| d.active && d.id == id);
+    let position = b.positions.get(id).copied();
+    let edge = drop.and_then(|(from, over)| match over {
+        Drop::Before(t) | Drop::After(t) if t == id => match resolve(s, from, over) {
+            Some(Action::Move(..)) => Some(b.positions.get(from).copied().unwrap_or(0) > position.unwrap_or(0)),
+            _ => None,
+        },
+        _ => None,
+    });
+    (dragging, edge)
 }
 /// The time a runner has been in their lane, while they wait or warm up.
 pub(super) fn lane_time(s: &State, r: &Value) -> Option<String> {
@@ -1362,24 +1378,12 @@ fn lane_shape(s: &State, r: &Value) -> (Option<usize>, bool) {
         && r["statusSince"].as_i64().is_some_and(|at| s.clock - at >= LONG_WARM_UP_MS);
     (lane_time(s, r).map(|t| t.len()), long)
 }
-fn runner_row_uncached(s: &State, r: &Value, b: &Board, drop: Option<&(String, Drop)>) -> El {
+fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool, Option<bool>)) -> El {
     let p = pal(s.dark);
     let id = st(r, "id").to_string();
     let status = st(r, "status");
     let position = b.positions.get(&id).copied();
     let next = position == Some(0);
-    let dragging = s
-        .queue_page
-        .drag
-        .as_ref()
-        .is_some_and(|d| d.active && d.id == id);
-    let edge = drop.and_then(|(from, over)| match (over, resolve(s, from, over)) {
-        (Drop::Before(t) | Drop::After(t), Some(Action::Move(..))) if *t == id => {
-            let before = b.positions.get(from).copied().unwrap_or(0) > position.unwrap_or(0);
-            Some(before)
-        }
-        _ => None,
-    });
 
     let mut line = row()
         .key(format!("queue-row-{id}"))
@@ -1644,7 +1648,7 @@ fn target(s: &State, id: &str, at: [f32; 2]) -> Option<Drop> {
         "warming_up"
     }))
 }
-fn drag(s: &mut State, id: &str, d: &mut rune::Drag, _tx: &mut Tx) {
+fn drag(s: &mut State, id: &str, d: &mut rune::Drag, tx: &mut Tx) {
     let at = d.window_point();
     match d.phase {
         rune::Phase::Down => {
@@ -1658,10 +1662,16 @@ fn drag(s: &mut State, id: &str, d: &mut rune::Drag, _tx: &mut Tx) {
         }
         rune::Phase::Move => {
             let over = target(s, id, at);
+            s.queue_page.card_at.set([at[0] - 24.0, at[1] - 26.0]);
             if let Some(g) = &mut s.queue_page.drag {
                 g.at = at;
-                if !g.active && (d.dx * d.dx + d.dy * d.dy).sqrt() >= DRAG_START {
+                let start = !g.active && (d.dx * d.dx + d.dy * d.dy).sqrt() >= DRAG_START;
+                if start {
                     g.active = true;
+                }
+                // Only the card moved: it follows the pointer through a live offset.
+                if g.active && !start && g.over == over {
+                    tx.live_only();
                 }
                 g.over = over;
             }
@@ -1728,7 +1738,8 @@ pub(super) fn modal(s: &State) -> Option<El> {
         extra.push(
             row()
                 .key("queue-drag-card")
-                .absolute(g.at[0] - 24.0, g.at[1] - 26.0)
+                .absolute(0.0, 0.0)
+                .live_offset(&s.queue_page.card_at)
                 .w(420.0)
                 .min_h(52.0)
                 .py(6.0)

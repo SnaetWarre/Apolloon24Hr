@@ -101,3 +101,32 @@ fn only_mounted_intersecting_queue_rows_supply_clock_deadlines() {
     s.snapshot = Value::Null;
     assert!(board_data(&s).waiting.is_empty());
 }
+
+thread_local! { static VIEWS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
+fn counted(s: &State, cx: &mut Cx<State>) -> El {
+    VIEWS.with(|v| v.set(v.get() + 1));
+    crate::ui::view(s, cx)
+}
+
+#[test]
+fn the_card_in_hand_follows_the_pointer_without_a_rebuild() {
+    let mut s = state();
+    s.fixture = true;
+    let mut rt = runtime(s, counted);
+    for _ in 0..3 { rt.frame(1.0 / 60.0); }
+    let (x, y) = rt.find("queue-handle-a").expect("handle");
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_move(x + 1.0, y + 12.0);
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    let first = rt.find("queue-drag-card").expect("the card in hand");
+    let before = VIEWS.with(|v| v.get());
+    for step in 1..=5 {
+        rt.pointer_move(x + 1.0 + step as f32, y + 12.0 + step as f32);
+        rt.frame(1.0 / 60.0);
+    }
+    let last = rt.find("queue-drag-card").expect("the card in hand");
+    assert_eq!(VIEWS.with(|v| v.get()), before, "moving over the same spot rebuilds nothing");
+    assert!((last.0 - first.0 - 5.0).abs() < 0.5 && (last.1 - first.1 - 5.0).abs() < 0.5, "{first:?} -> {last:?}");
+}
