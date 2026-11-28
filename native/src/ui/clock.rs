@@ -221,6 +221,18 @@ mod tests {
     }
 
     #[test]
+    fn a_group_message_wakes_the_screen_when_it_should_go() {
+        let mut s = init_with_url("http://127.0.0.1:0".into());
+        s.page = 3;
+        s.group.toast = Some(group_view::Toast { title: "t".into(), detail: String::new(), tone: admin_kit::Tone::Hint, at: 1000 });
+        s.clock = 2000;
+        let before = sample(&s);
+        assert_eq!(before.due, 7000);
+        s.clock = 7000;
+        assert_ne!(before.values, sample(&s).values);
+    }
+
+    #[test]
     fn timing_milestone_expires_even_after_the_clock_stops() {
         let mut s = init_with_url("http://127.0.0.1:0".into());
         s.page = 2;
