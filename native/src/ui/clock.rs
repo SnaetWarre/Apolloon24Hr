@@ -93,8 +93,19 @@ fn advance_at(s: &mut State, now: i64, tx: &mut Tx) -> bool {
     // Updates, file picks and browser navigation wake the window themselves, and timed work asks
     // for its own wake (`Sample::wake`). This slow poll keeps the desktop window's watchdog fed,
     // which takes a pulse every few seconds. In a browser every wake draws a whole frame.
-    let due = after.due.min(s.clock + IDLE_POLL_MS);
-    tx.wake_at(tx.clock() + (due - s.clock).max(1) as f64 / 1000.0);
+    // The idle poll lands on the race clock's seconds, so every poll before it asks for the same
+    // moment and the running clocks tick in that same frame.
+    let phase = live_clock::phase(s);
+    let due = after.due.min(phase + ((s.clock - phase).div_euclid(IDLE_POLL_MS) + 1) * IDLE_POLL_MS);
+    // Rune keeps every deadline it is given and only merges equal ones: a poll that asked for the
+    // same moment again with a slightly different clock reading would start a second chain of
+    // wakes, and every extra frame would add another. Ask for one moment with one number.
+    let at = match s.next_wake {
+        Some((asked, at)) if asked == due => at,
+        _ => tx.clock() + (due - s.clock).max(1) as f64 / 1000.0,
+    };
+    s.next_wake = Some((due, at));
+    tx.wake_at(at);
     before.values != after.values
 }
 
@@ -189,6 +200,22 @@ mod tests {
         assert_eq!(sample(&s).due, 5000);
         s.queue_page.filter = TextEdit::new("Gamma");
         assert_eq!(sample(&s).due, i64::MAX);
+    }
+
+    #[test]
+    fn polls_within_a_second_ask_rune_for_one_and_the_same_wake() {
+        let mut s = init_with_url("http://127.0.0.1:0".into());
+        s.page = 7;
+        s.snapshot = json!({"race":{"raceStartedAt":250}});
+        let mut asked = Vec::new();
+        for now in [1300, 1420, 1777, 2249] {
+            advance_at(&mut s, now, &mut Tx::default());
+            asked.push(s.next_wake.unwrap());
+        }
+        assert!(asked.iter().all(|w| *w == asked[0]), "{asked:?}");
+        assert_eq!(asked[0].0, 2250);
+        advance_at(&mut s, 2250, &mut Tx::default());
+        assert_eq!(s.next_wake.unwrap().0, 3250);
     }
 
     #[test]
