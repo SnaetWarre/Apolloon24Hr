@@ -46,6 +46,7 @@ fn sample(s: &State) -> Sample {
         return out;
     }
     shell::clocks(s, &mut out);
+    group_view::clocks(s, &mut out);
     readiness::clocks(s, &mut out);
     profile::clocks(s, &mut out);
     admin_base::clocks(s, &mut out);
@@ -71,6 +72,8 @@ fn sample(s: &State) -> Sample {
     out
 }
 
+const IDLE_POLL_MS: i64 = 1000;
+
 pub(super) fn advance(s: &mut State, tx: &mut Tx) -> bool {
     let now = s.server_now();
     advance_at(s, now, tx)
@@ -82,8 +85,9 @@ fn advance_at(s: &mut State, now: i64, tx: &mut Tx) -> bool {
     timing_page::update_live_clock(s);
     live_clock::publish(s);
     let after = sample(s);
-    // The transport's mpsc receiver also needs servicing when no display clock is running.
-    let due = after.due.min(s.clock + 200);
+    // Updates, file picks and browser navigation wake the window themselves; this slow poll only
+    // keeps the desktop window's watchdog fed. In a browser every wake draws a whole frame.
+    let due = after.due.min(s.clock + IDLE_POLL_MS);
     tx.wake_at(tx.clock() + (due - s.clock).max(1) as f64 / 1000.0);
     before.values != after.values
 }
