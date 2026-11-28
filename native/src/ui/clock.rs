@@ -180,6 +180,18 @@ mod tests {
     }
 
     #[test]
+    fn runners_off_the_board_set_no_lane_deadlines() {
+        let mut s = init_with_url("http://127.0.0.1:0".into());
+        s.page = 1;
+        s.snapshot = json!({"runners":[{"id":"a","name":"Alpha","status":"waiting","statusSince":37},
+            {"id":"b","name":"Beta","status":"warming_up","statusSince":37,"hiddenFromQueue":true}]});
+        s.clock = 4036;
+        assert_eq!(sample(&s).due, 5000);
+        s.queue_page.filter = TextEdit::new("Gamma");
+        assert_eq!(sample(&s).due, i64::MAX);
+    }
+
+    #[test]
     fn a_long_warm_up_rebuilds_once_for_its_colour() {
         let mut s = init_with_url("http://127.0.0.1:0".into());
         s.page = 1;

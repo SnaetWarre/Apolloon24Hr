@@ -16,8 +16,13 @@ const TOAST_MS: i64 = 4_000;
 
 pub(super) fn clocks(s: &State, clock: &mut clock::Sample) {
     clock.value(brussels_moment(s.clock));
-    let board = board_data(s);
-    for r in board.waiting.iter().chain(&board.warming) {
+    // The lanes' runners, as `board_data_uncached` picks them, straight from the snapshot: building
+    // the board here would hash every runner on each poll.
+    let q = s.queue_page.filter.text.trim();
+    let shown = |r: &&Value| {
+        matches!(st(r, "status"), "waiting" | "warming_up") && r["hiddenFromQueue"] != true && matches(r, q)
+    };
+    for r in runners(s).into_iter().filter(shown) {
         if tick_cache::clock_visible(s, r)
             && let Some(at) = r["statusSince"].as_i64()
         {
