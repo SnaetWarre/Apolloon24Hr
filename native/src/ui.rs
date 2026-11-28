@@ -1111,7 +1111,7 @@ fn admin(s: &State) -> El {
             })
             .child(text(title.to_string()).font(admin_base::ts(13.5, 500.0)).color(if on { p.ink } else { p.t.ink3 }));
         if i == 6 && attention {
-            tab = tab.child(rune::el().size(6.0, 6.0).radius(3.0).ml(6.0).mt(9.0).fill(p.t.warn));
+            tab = tab.child(rune::el().size(6.0, 6.0).radius(3.0).ml(6.0).fill(p.t.warn));
         }
         bar = bar.child(tab);
     }
