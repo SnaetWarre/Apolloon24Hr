@@ -87,7 +87,7 @@ pub(super) fn panel(s: &State) -> El {
                     "Geen activiteit gevonden."
                 })
                 .font(kit::ts(13.0, 400.0).lh(19.5))
-                .color(p.ink),
+                .color(p.t.ink3),
             ),
         );
     }

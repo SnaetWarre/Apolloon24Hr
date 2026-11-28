@@ -521,8 +521,8 @@ pub(super) fn panel(st: &State) -> El {
             .border_sides([0.0, 0.0, 1.0, 0.0], t.card_border)
             .child(head("Tijd", Some(131.0)))
             .child(head("Loper", Some(248.0)))
-            .child(head("Ronde", Some(76.0)))
-            .child(head("Rondetijd", Some(101.0)))
+            .child(head("Ronde", Some(76.0)).align(rune::Align::End))
+            .child(head("Rondetijd", Some(101.0)).align(rune::Align::End))
             .child(head("Opvallend", None)),
     );
     for (i, lap) in visible.iter().enumerate() {
@@ -586,13 +586,15 @@ pub(super) fn panel(st: &State) -> El {
             .child(cell(
                 text(n(lap, "lapNumber").to_string())
                     .font(cell_font())
-                    .color(t.text),
+                    .color(t.text)
+                    .align(rune::Align::End),
                 76.0,
             ))
             .child(cell(
                 text(lap_duration(n(lap, "durationMs")))
                     .font(cell_font())
-                    .color(t.text),
+                    .color(t.text)
+                    .align(rune::Align::End),
                 101.0,
             ))
             .child(
