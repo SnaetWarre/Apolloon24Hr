@@ -489,6 +489,16 @@ fn fold(text: &str) -> String {
 fn dur(ms: Option<i64>) -> String {
     public_screens::format_duration(ms)
 }
+/// An axis tick in seconds: "1:30" when the ticks step by whole seconds, with milliseconds only
+/// when the step is finer.
+fn axis_dur(seconds: f64, step: f64) -> String {
+    if step >= 1.0 && (seconds - seconds.round()).abs() < 1e-6 {
+        let t = seconds.round() as i64;
+        format!("{}:{:02}", t / 60, t % 60)
+    } else {
+        dur(Some((seconds * 1000.0).round() as i64))
+    }
+}
 fn number_nl(v: Option<f64>, digits: usize) -> String {
     match v {
         None => "-".into(),
@@ -1679,7 +1689,7 @@ fn pace_chart(buckets: &[Bucket], p: &Pal) -> El {
     let right: Vec<String> = tick_values(smin, smax, sstep)
         .iter()
         .rev()
-        .map(|v| dur(Some((v * 1000.0).round() as i64)))
+        .map(|v| axis_dur(*v, sstep))
         .collect();
     let width = rune::memo::layout_with("pace-plot", |r| r[2]).unwrap_or_default();
     let mut xlabels = el().w_full().h(24.0).instant_changes();
@@ -1777,7 +1787,7 @@ fn trend_chart(points: &[(f64, i64)], p: &Pal) -> El {
     let left: Vec<String> = tick_values(ymin, ymax, ystep)
         .iter()
         .rev()
-        .map(|v| dur(Some((v * 1000.0).round() as i64)))
+        .map(|v| axis_dur(*v, ystep))
         .collect();
     let width = rune::memo::layout_with("trend-plot", |r| r[2]).unwrap_or_default();
     let mut xlabels = el()

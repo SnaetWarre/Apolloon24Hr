@@ -1070,13 +1070,7 @@ fn backup_panel(s: &State) -> El {
     if b.is_null() {
         return out;
     }
-    if !enabled {
-        out = out.child(spaced(kit::notice_text(
-            s,
-            Tone::Alert,
-            "Automatische backups zijn uitgeschakeld.",
-        )));
-    }
+    // With automatic backups off, the line above already says so: no banner repeats it.
     if let Some(created) = b["latest"]["createdAt"].as_i64() {
         out = out.child(
             kit::strong_text(

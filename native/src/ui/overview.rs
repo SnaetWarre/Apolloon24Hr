@@ -333,7 +333,7 @@ pub(super) fn overview(s: &State) -> El {
                 .press_on_return()
                 .hover(c.surface2)
                 .on_press_tx(open_admin(6))
-                .child(shell::dot(dot).size(8.0, 8.0).radius(4.0))
+                .child(lead_dot(dot))
                 .child(
                     col()
                         .grow(1.0)
@@ -366,7 +366,7 @@ pub(super) fn overview(s: &State) -> El {
                 .press_on_return()
                 .hover(c.surface2)
                 .on_press_tx(open_admin(6))
-                .child(shell::dot(dot).size(8.0, 8.0).radius(4.0))
+                .child(lead_dot(dot))
                 .child(text("Laptops").font(hex::ts(15.0, 450.0)).color(t.text).grow(1.0))
                 .child(
                     text(if members == 1 {
@@ -385,9 +385,11 @@ pub(super) fn overview(s: &State) -> El {
     }
     system = system.child(
         hex::item(s, first)
-            .child(shell::dot(c.ink3).size(8.0, 8.0).radius(4.0))
+            .child(lead_dot(c.ink3))
             .child(text("Lopers in de databank").font(hex::ts(15.0, 450.0)).color(t.text).grow(1.0))
-            .child(text(all.len().to_string()).font(hex::ts(15.0, 550.0)).color(t.text)),
+            .child(text(all.len().to_string()).font(hex::ts(15.0, 550.0)).color(t.text))
+            // Where the rows above have their chevron, so the numbers line up.
+            .child(rune::el().w(14.0)),
     );
     right = right.child(hex::label(s, "Systeem", None).mt(22.0)).child(system);
 
@@ -399,4 +401,9 @@ pub(super) fn overview(s: &State) -> El {
         .items_start()
         .child(left)
         .child(right)
+}
+
+/// A status dot in the column the Wisselzone icons use, so every title starts at one edge.
+fn lead_dot(color: rune::Color) -> El {
+    row().w(18.0).center().child(shell::dot(color).size(8.0, 8.0).radius(4.0))
 }

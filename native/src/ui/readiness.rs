@@ -197,7 +197,8 @@ pub(super) fn clocks(s: &State, clock: &mut clock::Sample) {
 }
 
 pub(super) fn screen_links(s: &State, url: &str, key: &str) -> El {
-    let mut links = row().gap(8.0).flex_wrap();
+    // One screen per line: its name, then its address, so the three addresses don't run together.
+    let mut links = col().gap(2.0);
     for kind in ["inside", "competitions", "outside"] {
         let btn_key = format!("{key}-{kind}");
         let just_copied = COPIED.with(|c| {
@@ -223,8 +224,10 @@ pub(super) fn screen_links(s: &State, url: &str, key: &str) -> El {
         let shown = address.clone();
         let copied_key = btn_key.clone();
         links = links.child(
-            col()
-                .gap(4.0)
+            row()
+                .gap(12.0)
+                .center_y()
+                .min_w(0.0)
                 .child(
                     admin_base::btn(
                         s,
@@ -234,12 +237,14 @@ pub(super) fn screen_links(s: &State, url: &str, key: &str) -> El {
                         true,
                         false,
                     )
+                    .w(190.0)
+                    .justify_start()
                     .on_press_tx(move |s: &mut State, tx: &mut Tx| {
                         tx.copy(&address);
                         COPIED.with(|c| *c.borrow_mut() = Some((copied_key.clone(), s.clock)));
                     }),
                 )
-                .child(admin_base::copy(s, shown)),
+                .child(admin_base::copy(s, shown).min_w(0.0).truncate()),
         );
     }
     col().gap(6.0).child(links).child(admin_base::copy(s, "Kopieer de link van het scherm en open die in een browser op het tweede scherm. Druk op F11 voor volledig scherm."))
