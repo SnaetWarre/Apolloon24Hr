@@ -85,6 +85,9 @@ const SAME_VERSION: &str = "Installeer dezelfde versie op alle laptops, en nooit
 
 pub(super) fn clocks(s: &State, clock: &mut clock::Sample) {
     if let Some(at) = s.system.copied_at { clock.until(at + 2000); }
+    // `refresh` asks again for a moving update every second and for a changing network every two.
+    if let Some(at) = s.system.update_asked { clock.wake(at + 1000); }
+    if s.system.net_wait.is_some() && let Some(at) = s.system.profile_asked { clock.wake(at + 2000); }
     for at in [s.recovery["status"]["latest"]["createdAt"].as_i64(), s.snapshot["race"]["raceStartedAt"].as_i64()].into_iter().flatten() {
         clock.value(kit::relative_age(at, s.clock));
     }

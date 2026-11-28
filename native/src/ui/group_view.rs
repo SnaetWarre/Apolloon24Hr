@@ -45,6 +45,9 @@ fn names(list: &[String]) -> String {
 /// The group message goes away on its own after a while.
 pub(super) fn clocks(s: &State, clock: &mut clock::Sample) {
     if let Some(t) = &s.group.toast { clock.until(t.at + SHOWN_MS); }
+    for (since, announced) in s.group.lost.values() {
+        if !announced { clock.wake(since + LOST_AFTER_MS); }
+    }
 }
 
 /// Compares the group with the last look. True when a message appeared or went away, so the

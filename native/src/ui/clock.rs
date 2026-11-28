@@ -31,6 +31,11 @@ impl Sample {
         self.due = self.due.min(start + (bucket + 1) * width);
     }
 
+    /// Wake the poll at `due` without asking for a rebuild: for work the poll does on its own.
+    pub(super) fn wake(&mut self, due: i64) {
+        if self.now < due { self.due = self.due.min(due); }
+    }
+
     pub(super) fn until(&mut self, due: i64) {
         self.value(self.now < due);
         if self.now < due {
@@ -85,8 +90,9 @@ fn advance_at(s: &mut State, now: i64, tx: &mut Tx) -> bool {
     timing_page::update_live_clock(s);
     live_clock::publish(s);
     let after = sample(s);
-    // Updates, file picks and browser navigation wake the window themselves; this slow poll only
-    // keeps the desktop window's watchdog fed. In a browser every wake draws a whole frame.
+    // Updates, file picks and browser navigation wake the window themselves, and timed work asks
+    // for its own wake (`Sample::wake`). This slow poll keeps the desktop window's watchdog fed,
+    // which takes a pulse every few seconds. In a browser every wake draws a whole frame.
     let due = after.due.min(s.clock + IDLE_POLL_MS);
     tx.wake_at(tx.clock() + (due - s.clock).max(1) as f64 / 1000.0);
     before.values != after.values
