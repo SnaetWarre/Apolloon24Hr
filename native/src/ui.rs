@@ -1929,9 +1929,11 @@ mod tests {
                 )
         );
         click(&mut rt, "burgie");
-        update(&mut rt, |s| {
-            !s.busy && s.history["events"].as_array().is_some_and(|a| a.len() == 1)
-        });
+        // Beheer › Publiek asks for no lap history, so whether the event shows up there depends on
+        // which came first, the first full fetch or the first poll: read what was saved instead.
+        let events = |db: &Arc<Mutex<crate::db::Db>>| db.lock().unwrap().rows("SELECT id FROM race_events", &[]).unwrap().len();
+        update(&mut rt, |s| !s.busy && s.notice.starts_with("Burgie gepakt opgeslagen"));
+        assert_eq!(events(&db), 1);
         click(&mut rt, "burgie");
         update(&mut rt, |s| !s.busy);
         assert_eq!(
