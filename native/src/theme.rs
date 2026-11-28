@@ -45,6 +45,30 @@ pub fn theme(dark: bool) -> Theme {
     t.separator = t.card_border;
     t
 }
+/// Apolloon blue: the one accent. Every screen's palette reads it from here.
+pub struct Brand {
+    pub fill: Color,
+    pub hover: Color,
+    pub ink: Color,
+    pub wash: Color,
+    pub on: Color,
+}
+pub fn brand(dark: bool) -> Brand {
+    Brand {
+        fill: oklch(0.57, 0.2, 264.0),
+        hover: if dark { oklch(0.61, 0.2, 264.0) } else { oklch(0.52, 0.2, 264.0) },
+        ink: if dark { oklch(0.72, 0.14, 262.0) } else { oklch(0.5, 0.19, 264.0) },
+        wash: if dark { oklch(0.263, 0.036, 250.9) } else { oklch(0.963, 0.015, 248.0) },
+        on: oklch(1.0, 0.0, 0.0),
+    }
+}
+/// Green and red as text: readable on the page in both themes.
+pub fn go_ink(dark: bool) -> Color {
+    if dark { oklch(0.772, 0.188, 145.5) } else { oklch(0.4479, 0.1083, 151.33) }
+}
+pub fn stop_ink(dark: bool) -> Color {
+    if dark { oklch(0.734, 0.163, 25.8) } else { oklch(0.505, 0.19, 27.5) }
+}
 /// Status and secondary tokens from tokens.css that the Rune theme has no slot for.
 pub struct Tones {
     pub ink2: Color,

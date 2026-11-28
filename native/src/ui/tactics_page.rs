@@ -4,7 +4,7 @@
 //! geometry Chart.js uses (title band, tick labels, nice ticks, grace).
 use super::chart_axis::{LabelSlot, visible_labels};
 use super::*;
-use rune::{Color, LineCap, Shape, TextStyle, canvas, el, oklch};
+use rune::{Color, LineCap, Shape, TextStyle, canvas, el};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -879,22 +879,10 @@ fn ink(dark: bool) -> Ink {
         card: t.card,
         surface2: c.surface2,
         surface3: c.surface3,
-        brand: oklch(0.57, 0.2, 264.0),
-        brand_wash: if dark {
-            oklch(0.263, 0.036, 250.9)
-        } else {
-            oklch(0.963, 0.015, 248.0)
-        },
-        go_ink: if dark {
-            oklch(0.772, 0.188, 145.5)
-        } else {
-            oklch(0.4479, 0.1083, 151.33)
-        },
-        stop_ink: if dark {
-            oklch(0.734, 0.163, 25.8)
-        } else {
-            oklch(0.505, 0.19, 27.5)
-        },
+        brand: tok::brand(dark).fill,
+        brand_wash: tok::brand(dark).wash,
+        go_ink: tok::go_ink(dark),
+        stop_ink: tok::stop_ink(dark),
         warn_ink: c.warn_ink,
         warn_wash: c.warn_wash,
         warn_line: c.warn_line,
@@ -926,7 +914,7 @@ fn team_color(k: &Ink, id: i64, index: usize) -> Color {
 }
 
 fn font(size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight)
+    TextStyle::new(size, weight).features("'tnum' 1")
 }
 
 fn t(v: impl Into<String>, size: f32, weight: f32, color: Color) -> El {
