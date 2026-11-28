@@ -894,7 +894,7 @@ pub(super) fn page(s: &State) -> El {
             p.ink3,
         ));
     }
-    let now_group = super::hex::group(s)
+    let now_group = super::hex::card(s)
         .key("timing-now-group")
         .px(26.0)
         .pt(22.0)

@@ -1274,20 +1274,18 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
             }),
     );
     // Hex-style window: the sidebar sits on the window colour, the page in one rounded panel.
+    // The panel sits on the window as OpenCode's does: a hairline edge, and in light a soft drop.
+    let mut sheet = content.w_full().fill(t.bg).radius(10.0).border(1.0, t.card_border);
+    if !s.dark {
+        sheet = sheet.shadow(1.0, 3.0, rune::oklcha(0.0, 0.0, 0.0, 0.06));
+    }
     let panel = col()
         .grow(1.0)
         .h_full()
         .min_w(0.0)
         .py(8.0)
         .pr(8.0)
-        .child(
-            content
-                .w_full()
-                .fill(t.bg)
-                .radius(12.0)
-                .border(1.0, t.card_border)
-                .clip_rounded(12.0),
-        );
+        .child(sheet.clip_rounded(10.0));
     // Laptop screens answer quickly: every change on them that animates (a press, a new lap)
     // springs on `SNAP` (0.25 s), not Rune's 0.5 s fallback. The tv screens keep their slower motion.
     let mut root = row()
