@@ -753,7 +753,7 @@ fn label_mark(s: &State, label: &Value, on: bool) -> El {
             .pixels_fit(image.pixels(), rune::SurfaceFit::Fit)
     } else {
         let color = hex(st(label, "color")).unwrap_or(tok::theme(s.dark).text);
-        el().size(7.0, 7.0).radius(3.5).fill(color).opacity(alpha)
+        label_dot(color, s.dark).opacity(alpha)
     };
     el().size(16.0, 16.0).center().child(mark)
 }

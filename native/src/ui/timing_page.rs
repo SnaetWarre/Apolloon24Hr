@@ -581,7 +581,7 @@ fn pill(label: &Value, s: &State) -> El {
         badge = badge.child(rune::el().size(14.0, 14.0).radius(2.0).pixels_fit(image.pixels(), rune::SurfaceFit::Fit));
     } else {
         let color = rune::color::hex(label["color"].as_str().unwrap_or("#3b82f6")).unwrap_or(t.text);
-        badge = badge.child(rune::el().size(7.0, 7.0).radius(3.5).fill(color));
+        badge = badge.child(label_dot(color, s.dark));
     }
     badge.child(text(st(label, "name").to_string()).font(ts(12.0, 500.0)).color(pal(s.dark).ink2))
 }

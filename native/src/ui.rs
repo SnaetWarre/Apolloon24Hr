@@ -769,6 +769,17 @@ fn recovery_shown(s: &State, recovery: &Value) -> Value {
     }
     shown
 }
+/// A label's colour dot. A dot close to the page colour (a white team on the light theme, a black
+/// one on the dark theme) gets a hairline ring, so it does not vanish.
+fn label_dot(color: rune::Color, dark: bool) -> El {
+    let dot = rune::el().size(7.0, 7.0).radius(3.5).fill(color);
+    let l = color.luminance();
+    if (!dark && l > 0.75) || (dark && l < 0.03) {
+        dot.border(1.0, if dark { rune::oklcha(1.0, 0.0, 0.0, 0.35) } else { rune::oklcha(0.0, 0.0, 0.0, 0.25) })
+    } else {
+        dot
+    }
+}
 fn race_time(s: &State) -> String {
     s.snapshot["race"]["raceStartedAt"]
         .as_i64()
@@ -1215,16 +1226,29 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
                         .fill(t.card)
                         .child(heading(title, s.dark))
                         .child(label(detail, s.dark).wrap().min_w(0.0))
-                        .child(
+                        .child({
+                            // As in Beheer: Annuleren first, and a question that removes or
+                            // overwrites race data confirms in red.
+                            let danger = matches!(
+                                command.method.as_str(),
+                                "laps.delete" | "labels.delete" | "runners.delete" | "race.clear" | "backups.restore"
+                            );
+                            let kind = if danger { admin_base::Kind::Danger } else { admin_base::Kind::Primary };
                             row()
-                                .gap(10.0)
-                                .child(button("confirm", "Bevestigen", s.dark, |s| {
-                                    if let Some(c) = s.confirm.take() {
-                                        s.send(&c.method, c.input);
-                                    }
-                                }))
-                                .child(button("cancel", "Annuleren", s.dark, |s| s.confirm = None)),
-                        ),
+                                .gap(8.0)
+                                .justify_end()
+                                .child(
+                                    admin_base::btn(s, "cancel", "Annuleren", admin_base::Kind::Plain, false, false)
+                                        .on_press(|s: &mut State| s.confirm = None),
+                                )
+                                .child(admin_base::btn(s, "confirm", "Bevestigen", kind, false, false).on_press(
+                                    |s: &mut State| {
+                                        if let Some(c) = s.confirm.take() {
+                                            s.send(&c.method, c.input);
+                                        }
+                                    },
+                                ))
+                        }),
                 ),
         )
     } else {
