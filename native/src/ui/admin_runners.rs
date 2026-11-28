@@ -450,7 +450,7 @@ pub(super) fn section(s: &State) -> El {
     for (i, r) in shown.iter().enumerate() {
         let id = st(r, "id").to_string();
         let last = i + 1 == count;
-        let row_version = (*r, &s.admin.registrations[id.as_str()], last, s.dark, s.connected, s.busy, s.logos.len());
+        let row_version = (*r, &s.admin.registrations[id.as_str()], last, s.dark, s.logos.len());
         table = table.child(rune::memo(format!("runner-row-{id}"), row_version, || runner_row(s, r, &id, last)));
     }
     if shown.is_empty() {
@@ -535,7 +535,7 @@ pub(super) fn section(s: &State) -> El {
 }
 
 
-/// One runner in the table. `tr:is(:hover, :focus-within)` lights the row and shows Verwijder;
+/// One runner in the table. Hover, or keyboard focus inside it, lights the row and shows Verwijder;
 /// Rune paints that on its own, so moving the pointer over the table rebuilds nothing.
 fn runner_row(s: &State, r: &Value, id: &str, last: bool) -> El {
     let p = pal(s.dark);
