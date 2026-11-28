@@ -2,7 +2,7 @@
 //! the open section, `h2`/`h3`, `.panel-copy`, `.btn` and its kinds, `.segmented-control`, `.toggle-row`,
 //! `.input`, `.host-hint`, `.warning-banner`, `.backup-metrics` and table cells.
 use super::*;
-use rune::{Color, Span, TextStyle, oklch};
+use rune::{Color, Span, TextStyle};
 use std::{cell::RefCell, collections::HashMap};
 
 pub(super) struct Pal {
@@ -20,23 +20,11 @@ pub(super) struct Pal {
 pub(super) fn pal(dark: bool) -> Pal {
     let th = tok::theme(dark);
     Pal {
-        brand: oklch(0.57, 0.2, 264.0),
-        brand_hover: if dark {
-            oklch(0.61, 0.2, 264.0)
-        } else {
-            oklch(0.52, 0.2, 264.0)
-        },
-        brand_ink: if dark {
-            oklch(0.72, 0.14, 262.0)
-        } else {
-            oklch(0.5, 0.19, 264.0)
-        },
-        on_brand: oklch(1.0, 0.0, 0.0),
-        stop_ink: if dark {
-            oklch(0.734, 0.163, 25.8)
-        } else {
-            oklch(0.505, 0.19, 27.5)
-        },
+        brand: tok::brand(dark).fill,
+        brand_hover: tok::brand(dark).hover,
+        brand_ink: tok::brand(dark).ink,
+        on_brand: tok::brand(dark).on,
+        stop_ink: tok::stop_ink(dark),
         surface: th.card,
         line: th.card_border,
         ink: th.text,
@@ -155,7 +143,7 @@ pub(super) fn btn_el(
         .px(if sm { 10.0 } else { 12.0 })
         .gap(8.0)
         .center()
-        .radius(8.0)
+        .radius(6.0)
         .fill(fill)
         .border(1.0, line);
     if !disabled {

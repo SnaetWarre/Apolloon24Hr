@@ -122,45 +122,25 @@ struct Pal {
     overlay: rune::Color,
 }
 fn pal(dark: bool) -> Pal {
-    use rune::{color::hex, oklch, oklcha};
     let t = tok::theme(dark);
-    let brand = oklch(0.57, 0.2, 264.0);
-    if dark {
-        Pal {
-            brand,
-            brand_ink: oklch(0.72, 0.14, 262.0),
-            on_brand: oklch(1.0, 0.0, 0.0),
-            go: oklch(0.74, 0.19, 145.0),
-            stop: oklch(0.665, 0.205, 27.0),
-            stop_ink: oklch(0.734, 0.163, 25.8),
-            stop_wash: oklch(0.247, 0.03, 19.5),
-            stop_line: oklch(0.356, 0.077, 23.9),
-            warn_ink: oklch(0.79, 0.12, 58.0),
-            line2: hex("#34343A").unwrap(),
-            surface2: hex("#26262A").unwrap(),
-            surface3: rune::color::hex("#2B2B2F").unwrap(),
-            ink2: t.text_secondary,
-            ink3: tok::muted(true),
-            overlay: oklcha(0.0, 0.0, 0.0, 0.55),
-        }
-    } else {
-        Pal {
-            brand,
-            brand_ink: oklch(0.5, 0.19, 264.0),
-            on_brand: oklch(1.0, 0.0, 0.0),
-            go: oklch(0.527, 0.137, 150.1),
-            stop: oklch(0.577, 0.215, 27.3),
-            stop_ink: oklch(0.505, 0.19, 27.5),
-            stop_wash: oklch(0.965, 0.014, 17.4),
-            stop_line: oklch(0.862, 0.055, 18.3),
-            warn_ink: oklch(0.4732, 0.1247, 46.2),
-            line2: hex("#D9D9DE").unwrap(),
-            surface2: hex("#F1F1F3").unwrap(),
-            surface3: rune::color::hex("#E9E9EC").unwrap(),
-            ink2: t.text_secondary,
-            ink3: tok::muted(false),
-            overlay: oklcha(0.21, 0.006, 285.9, 0.4),
-        }
+    let c = tok::tones(dark);
+    let b = tok::brand(dark);
+    Pal {
+        brand: b.fill,
+        brand_ink: b.ink,
+        on_brand: b.on,
+        go: c.go,
+        stop: c.stop,
+        stop_ink: tok::stop_ink(dark),
+        stop_wash: c.stop_wash,
+        stop_line: c.stop_line,
+        warn_ink: c.warn_ink,
+        line2: c.line2,
+        surface2: c.surface2,
+        surface3: c.surface3,
+        ink2: t.text_secondary,
+        ink3: tok::muted(dark),
+        overlay: if dark { rune::oklcha(0.0, 0.0, 0.0, 0.55) } else { rune::oklcha(0.21, 0.006, 285.9, 0.4) },
     }
 }
 
