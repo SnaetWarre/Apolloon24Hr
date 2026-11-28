@@ -695,14 +695,18 @@ pub(super) fn refresh(s: &mut State) -> bool {
     let mut changed = false;
     let p = &mut s.tactics;
     for id in 0..FIELDS {
-        if p.edits[id].focused {
-            continue;
-        }
-        if p.dirty[id] {
+        if !p.edits[id].focused && p.dirty[id] {
             commit(p, id);
             changed = true;
         }
-        let shown = fmt_num(value(p, id));
+    }
+    // The hour fields all read the target paces, which scan the reference race: work them out once.
+    let paces = target_paces(p);
+    for id in 0..FIELDS {
+        if p.edits[id].focused {
+            continue;
+        }
+        let shown = fmt_num(if id >= HOUR { paces[id - HOUR].round() } else { p.vals[id] });
         if p.edits[id].text != shown {
             p.edits[id].replace_text(shown);
             changed = true;
