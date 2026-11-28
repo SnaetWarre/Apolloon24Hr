@@ -36,6 +36,19 @@ pub(super) struct Panel {
     hold_since: Option<i64>,
     pub(super) fix: Option<Fix>,
     pub(super) success: String,
+    /// The review of the whole race, kept until the laps change: each search keystroke and each
+    /// row opened used to sort and scan every lap again.
+    review: std::cell::RefCell<Option<Reviewed>>,
+}
+
+/// What [`Review`] works out from all laps, for one version of the history.
+#[derive(Clone)]
+struct Reviewed {
+    key: (u64, usize),
+    median: Option<i64>,
+    flags: HashMap<String, Flag>,
+    hints: HashMap<String, Hint>,
+    off_usual: HashMap<String, i64>,
 }
 impl Default for Panel {
     fn default() -> Self {
@@ -50,6 +63,7 @@ impl Default for Panel {
             hold_since: None,
             fix: None,
             success: String::new(),
+            review: Default::default(),
         }
     }
 }
@@ -175,8 +189,11 @@ fn fold(text: &str) -> String {
         .to_lowercase()
 }
 fn matches_search(number: &str, name: &str, labels: &str, query: &str) -> bool {
-    let q = fold(query.trim());
-    q.is_empty() || fold(&format!("{number} {name} {labels}")).contains(&q)
+    matches_folded(number, name, labels, &fold(query.trim()))
+}
+/// [`matches_search`] with the query folded once, for a filter over every lap.
+fn matches_folded(number: &str, name: &str, labels: &str, q: &str) -> bool {
+    q.is_empty() || fold(&format!("{number} {name} {labels}")).contains(q)
 }
 fn runner_text(number: &str, name: &str) -> String {
     if number.is_empty() {
@@ -289,21 +306,34 @@ struct Review<'a> {
 impl<'a> Review<'a> {
     fn new(st: &'a State) -> Self {
         let all = laps(st);
-        let (median, flags) = review_laps(&all);
-        let hints = review_handoffs(&all);
         let after: HashMap<i64, &Value> = all.iter().map(|l| (n(l, "startedAt"), *l)).collect();
         let before: HashMap<i64, &Value> = all.iter().map(|l| (n(l, "finishedAt"), *l)).collect();
-        let mut off_usual = HashMap::new();
-        for (id, hint) in &hints {
-            let Some(b) = all.iter().find(|l| s(l, "id") == id) else {
-                continue;
-            };
-            let Some(a) = after.get(&n(b, "finishedAt")) else {
-                continue;
-            };
-            off_usual.insert(id.clone(), n(b, "durationMs") - hint.usual_before_ms);
-            off_usual.insert(s(a, "id").into(), n(a, "durationMs") - hint.usual_after_ms);
-        }
+        let key = (st.history_version, all.len());
+        let mut held = st.laps.review.borrow_mut();
+        let reviewed = match held.as_ref() {
+            Some(r) if r.key == key => r.clone(),
+            _ => {
+                let (median, flags) = review_laps(&all);
+                let hints = review_handoffs(&all);
+                let by_id: HashMap<&str, &Value> = all.iter().map(|l| (s(l, "id"), *l)).collect();
+                let mut off_usual = HashMap::new();
+                for (id, hint) in &hints {
+                    let Some(b) = by_id.get(id.as_str()) else {
+                        continue;
+                    };
+                    let Some(a) = after.get(&n(b, "finishedAt")) else {
+                        continue;
+                    };
+                    off_usual.insert(id.clone(), n(b, "durationMs") - hint.usual_before_ms);
+                    off_usual.insert(s(a, "id").into(), n(a, "durationMs") - hint.usual_after_ms);
+                }
+                let r = Reviewed { key, median, flags, hints, off_usual };
+                *held = Some(r.clone());
+                r
+            }
+        };
+        drop(held);
+        let Reviewed { median, flags, hints, off_usual, .. } = reviewed;
         Self {
             all,
             median,
@@ -465,12 +495,12 @@ pub(super) fn panel(st: &State) -> El {
         None => r.all.clone(),
     };
     let held = r.all.len() - shown_laps.len();
+    let q = fold(p.search.text.trim());
     let matching: Vec<&Value> = shown_laps
         .iter()
         .copied()
         .filter(|l| {
-            (!p.flagged_only || r.marked(l))
-                && matches_search(s(l, "runnerNumber"), s(l, "runnerName"), "", &p.search.text)
+            (!p.flagged_only || r.marked(l)) && matches_folded(s(l, "runnerNumber"), s(l, "runnerName"), "", &q)
         })
         .collect();
     let visible = &matching[..matching.len().min(p.shown)];
