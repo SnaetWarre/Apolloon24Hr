@@ -24,7 +24,7 @@ pub(super) struct Page {
     pub query: TextEdit,
     pub hour: String,
     shown: usize,
-    hovered: Option<String>,
+    slots: std::cell::RefCell<Option<(u64, std::rc::Rc<Vec<Slot>>)>>,
 }
 impl Default for Page {
     fn default() -> Self {
@@ -32,7 +32,7 @@ impl Default for Page {
             query: TextEdit::new(""),
             hour: String::new(),
             shown: MAX_VISIBLE_RUNNERS,
-            hovered: None,
+            slots: Default::default(),
         }
     }
 }
@@ -112,8 +112,25 @@ pub(super) fn hours_of(s: &State, id: &str) -> Vec<String> {
         .filter_map(|v| v.as_str().map(str::to_owned))
         .collect()
 }
-/// The event's one-hour slots that at least one registration covers, in event order.
-fn covered_slots(s: &State) -> Vec<(&'static str, u32, String)> {
+type Slot = (&'static str, u32, String);
+/// The event's one-hour slots that at least one registration covers, in event order. Parsing
+/// every registration's hours is kept until the registrations change.
+fn covered_slots(s: &State) -> std::rc::Rc<Vec<Slot>> {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    s.admin.registrations.hash(&mut hash);
+    let version = hash.finish();
+    let mut held = s.admin.runners.slots.borrow_mut();
+    if let Some((v, slots)) = held.as_ref()
+        && *v == version
+    {
+        return slots.clone();
+    }
+    let slots = std::rc::Rc::new(covered_slots_uncached(s));
+    *held = Some((version, slots.clone()));
+    slots
+}
+fn covered_slots_uncached(s: &State) -> Vec<Slot> {
     let lists: Vec<Vec<String>> = s
         .admin
         .registrations
@@ -212,9 +229,8 @@ fn admin_status(r: &Value) -> String {
 }
 fn matching<'a>(s: &'a State) -> Vec<&'a Value> {
     let page = &s.admin.runners;
-    let slot = covered_slots(s)
-        .into_iter()
-        .find(|(_, _, l)| *l == page.hour);
+    let slots = covered_slots(s);
+    let slot = slots.iter().find(|(_, _, l)| *l == page.hour);
     let q = fold(page.query.text.trim());
     let mut list: Vec<&Value> = runners(s)
         .into_iter()
@@ -269,7 +285,7 @@ pub(super) fn select_menu(s: &State, key: &str) -> Option<El> {
             s.admin.runners.shown = MAX_VISIBLE_RUNNERS;
         }),
     )];
-    for (_, _, label) in covered_slots(s) {
+    for (_, _, label) in covered_slots(s).iter().cloned() {
         let chosen = label.clone();
         options.push((
             label.clone(),
@@ -433,143 +449,9 @@ pub(super) fn section(s: &State) -> El {
     let count = shown.len();
     for (i, r) in shown.iter().enumerate() {
         let id = st(r, "id").to_string();
-        // `tr:is(:hover, :focus-within)`: the name, Terug tonen or Verwijder itself has focus.
-        let focus_within = s.admin.focused.as_deref().is_some_and(|f| {
-            f == format!("profile-{id}")
-                || f == format!("unhide-{id}")
-                || f == format!("delete-{id}")
-        });
-        let hovered = page.hovered.as_deref() == Some(id.as_str()) || focus_within;
-        let cell = |w: Option<f32>| {
-            let c = row().px(10.0).py(10.0).center_y().min_w(0.0);
-            match w {
-                Some(w) => c.w(w),
-                None => c.grow(1.0),
-            }
-        };
-        let mut labels = row().gap(4.0).flex_wrap().w_full().min_w(0.0);
-        for l in r["labels"].as_array().into_iter().flatten() {
-            labels = labels.child(pill(s, l, true));
-        }
-        let mut actions = row().gap(4.0).justify_end().w_full();
-        if r["hiddenFromQueue"] == true {
-            let (rid, name) = (id.clone(), st(r, "name").to_string());
-            actions = actions.child(
-                btn(
-                    s,
-                    format!("unhide-{id}"),
-                    "Terug tonen",
-                    Kind::Plain,
-                    true,
-                    false,
-                )
-                .on_press(move |s: &mut State| {
-                    send(
-                        s,
-                        "runners.unhide",
-                        json!({"id":rid}),
-                        Pending::Unhidden(name.clone()),
-                    )
-                }),
-            );
-        }
-        let removable = r["lapCount"].as_i64().unwrap_or(0) == 0 && r["status"] != "running";
-        let mut delete = btn(
-            s,
-            format!("delete-{id}"),
-            "Verwijder",
-            Kind::QuietDanger,
-            true,
-            !removable,
-        )
-        .opacity(if hovered { 1.0 } else { 0.0 });
-        if removable {
-            let rid = id.clone();
-            delete = delete.on_press(move |s: &mut State| remove(s, &rid));
-        }
-        actions = actions.child(delete);
-        let open_id = id.clone();
-        let hover_id = id.clone();
-        let mut line = row()
-            .key(format!("runner-row-{id}"))
-            .role("row")
-            .w_full()
-            .min_w(0.0)
-            .fill(if hovered { p.t.surface2 } else { rune::Color::TRANSPARENT })
-            .on_hover_change(move |s: &mut State, on, _| {
-                if on {
-                    s.admin.runners.hovered = Some(hover_id.clone());
-                } else if s.admin.runners.hovered.as_deref() == Some(hover_id.as_str()) {
-                    s.admin.runners.hovered = None;
-                }
-            })
-            .on_press(move |s: &mut State| profile::open(s, &open_id))
-            .child(
-                cell(Some(W_NUM)).justify_end().child(
-                    text(match st(r, "runnerNumber") {
-                        "" => "-".to_string(),
-                        n => n.to_string(),
-                    })
-                    .font(ts(13.0, 400.0).lh(19.5))
-                    .color(p.t.ink3),
-                ),
-            )
-            .child(cell(Some(W_NAME)).child({
-                let pid = id.clone();
-                text(st(r, "name").to_string())
-                    .key(format!("profile-{id}"))
-                    .role("button")
-                    .label(st(r, "name").to_string())
-                    .focusable(true)
-                    .press_on_return()
-                    .font(ts(13.0, 500.0).lh(19.5))
-                    .color(p.ink)
-                    .wrap()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .on_press(move |s: &mut State| profile::open(s, &pid))
-            }))
-            .child(
-                cell(Some(W_STATUS)).child(
-                    text(admin_status(r))
-                        .font(ts(13.0, 400.0).lh(19.5))
-                        .color(p.t.ink3)
-                        .wrap()
-                        .grow(1.0)
-                        .min_w(0.0),
-                ),
-            )
-            .child(
-                cell(None)
-                    .child(hours_cell(s, &hours_of(s, &id)).key(format!("runner-hours-{id}"))),
-            )
-            .child(cell(Some(W_LABELS)).child(labels))
-            .child(
-                cell(Some(W_SOURCE)).child(
-                    text(if st(r, "registrationSource") == "import" {
-                        "Import"
-                    } else {
-                        "Manueel"
-                    })
-                    .font(ts(12.0, 500.0).lh(20.0))
-                    .color(p.t.ink2)
-                    .px(6.0)
-                    .radius(4.0)
-                    .fill(p.t.surface2),
-                ),
-            )
-            .child(
-                cell(Some(W_LAPS)).justify_end().child(
-                    text(r["lapCount"].as_i64().unwrap_or(0).to_string())
-                        .font(ts(13.0, 400.0).lh(19.5))
-                        .color(p.ink),
-                ),
-            )
-            .child(cell(Some(W_ACTIONS)).child(actions));
-        if i + 1 < count {
-            line = line.border_sides([0.0, 0.0, 1.0, 0.0], p.line);
-        }
-        table = table.child(line);
+        let last = i + 1 == count;
+        let row_version = (*r, &s.admin.registrations[id.as_str()], last, s.dark, s.connected, s.busy);
+        table = table.child(rune::memo(format!("runner-row-{id}"), row_version, || runner_row(s, r, &id, last)));
     }
     if shown.is_empty() {
         table = table.child(
@@ -650,6 +532,139 @@ pub(super) fn section(s: &State) -> El {
         );
     }
     card
+}
+
+
+/// One runner in the table. `tr:is(:hover, :focus-within)` lights the row and shows Verwijder;
+/// Rune paints that on its own, so moving the pointer over the table rebuilds nothing.
+fn runner_row(s: &State, r: &Value, id: &str, last: bool) -> El {
+    let p = pal(s.dark);
+    let id = id.to_string();
+    {
+        let cell = |w: Option<f32>| {
+            let c = row().px(10.0).py(10.0).center_y().min_w(0.0);
+            match w {
+                Some(w) => c.w(w),
+                None => c.grow(1.0),
+            }
+        };
+        let mut labels = row().gap(4.0).flex_wrap().w_full().min_w(0.0);
+        for l in r["labels"].as_array().into_iter().flatten() {
+            labels = labels.child(pill(s, l, true));
+        }
+        let mut actions = row().gap(4.0).justify_end().w_full();
+        if r["hiddenFromQueue"] == true {
+            let (rid, name) = (id.clone(), st(r, "name").to_string());
+            actions = actions.child(
+                btn(
+                    s,
+                    format!("unhide-{id}"),
+                    "Terug tonen",
+                    Kind::Plain,
+                    true,
+                    false,
+                )
+                .on_press(move |s: &mut State| {
+                    send(
+                        s,
+                        "runners.unhide",
+                        json!({"id":rid}),
+                        Pending::Unhidden(name.clone()),
+                    )
+                }),
+            );
+        }
+        let removable = r["lapCount"].as_i64().unwrap_or(0) == 0 && r["status"] != "running";
+        let mut delete = btn(
+            s,
+            format!("delete-{id}"),
+            "Verwijder",
+            Kind::QuietDanger,
+            true,
+            !removable,
+        )
+        .group_opacity(0.0, 1.0);
+        if removable {
+            let rid = id.clone();
+            delete = delete.on_press(move |s: &mut State| remove(s, &rid));
+        }
+        actions = actions.child(delete);
+        let open_id = id.clone();
+        let mut line = row()
+            .key(format!("runner-row-{id}"))
+            .role("row")
+            .w_full()
+            .min_w(0.0)
+            .hover(p.t.surface2)
+            .hover_group()
+            .on_press(move |s: &mut State| profile::open(s, &open_id))
+            .child(
+                cell(Some(W_NUM)).justify_end().child(
+                    text(match st(r, "runnerNumber") {
+                        "" => "-".to_string(),
+                        n => n.to_string(),
+                    })
+                    .font(ts(13.0, 400.0).lh(19.5))
+                    .color(p.t.ink3),
+                ),
+            )
+            .child(cell(Some(W_NAME)).child({
+                let pid = id.clone();
+                text(st(r, "name").to_string())
+                    .key(format!("profile-{id}"))
+                    .role("button")
+                    .label(st(r, "name").to_string())
+                    .focusable(true)
+                    .press_on_return()
+                    .font(ts(13.0, 500.0).lh(19.5))
+                    .color(p.ink)
+                    .wrap()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .on_press(move |s: &mut State| profile::open(s, &pid))
+            }))
+            .child(
+                cell(Some(W_STATUS)).child(
+                    text(admin_status(r))
+                        .font(ts(13.0, 400.0).lh(19.5))
+                        .color(p.t.ink3)
+                        .wrap()
+                        .grow(1.0)
+                        .min_w(0.0),
+                ),
+            )
+            .child(
+                cell(None)
+                    .child(hours_cell(s, &hours_of(s, &id)).key(format!("runner-hours-{id}"))),
+            )
+            .child(cell(Some(W_LABELS)).child(labels))
+            .child(
+                cell(Some(W_SOURCE)).child(
+                    text(if st(r, "registrationSource") == "import" {
+                        "Import"
+                    } else {
+                        "Manueel"
+                    })
+                    .font(ts(12.0, 500.0).lh(20.0))
+                    .color(p.t.ink2)
+                    .px(6.0)
+                    .radius(4.0)
+                    .fill(p.t.surface2),
+                ),
+            )
+            .child(
+                cell(Some(W_LAPS)).justify_end().child(
+                    text(r["lapCount"].as_i64().unwrap_or(0).to_string())
+                        .font(ts(13.0, 400.0).lh(19.5))
+                        .color(p.ink),
+                ),
+            )
+            .child(cell(Some(W_ACTIONS)).child(actions));
+        if !last {
+            line = line.border_sides([0.0, 0.0, 1.0, 0.0], p.line);
+        }
+        line
+    }
 }
 
 #[cfg(test)]
