@@ -38,11 +38,10 @@ pub(super) struct Panel {
     pub(super) success: String,
     /// The review of the whole race, kept until the laps change: each search keystroke and each
     /// row opened used to sort and scan every lap again.
-    review: std::cell::RefCell<Option<Reviewed>>,
+    review: std::cell::RefCell<Option<std::rc::Rc<Reviewed>>>,
 }
 
 /// What [`Review`] works out from all laps, for one version of the history.
-#[derive(Clone)]
 struct Reviewed {
     key: (u64, usize),
     median: Option<i64>,
@@ -296,10 +295,7 @@ fn warn(dark: bool) -> rune::Color {
 /// Everything the table and the fix panel derive from the lap history.
 struct Review<'a> {
     all: Vec<&'a Value>,
-    median: Option<i64>,
-    flags: HashMap<String, Flag>,
-    hints: HashMap<String, Hint>,
-    off_usual: HashMap<String, i64>,
+    reviewed: std::rc::Rc<Reviewed>,
     after: HashMap<i64, &'a Value>,
     before: HashMap<i64, &'a Value>,
 }
@@ -315,7 +311,10 @@ impl<'a> Review<'a> {
             _ => {
                 let (median, flags) = review_laps(&all);
                 let hints = review_handoffs(&all);
-                let by_id: HashMap<&str, &Value> = all.iter().map(|l| (s(l, "id"), *l)).collect();
+                let mut by_id: HashMap<&str, &Value> = HashMap::new();
+                for l in &all {
+                    by_id.entry(s(l, "id")).or_insert(*l);
+                }
                 let mut off_usual = HashMap::new();
                 for (id, hint) in &hints {
                     let Some(b) = by_id.get(id.as_str()) else {
@@ -327,19 +326,15 @@ impl<'a> Review<'a> {
                     off_usual.insert(id.clone(), n(b, "durationMs") - hint.usual_before_ms);
                     off_usual.insert(s(a, "id").into(), n(a, "durationMs") - hint.usual_after_ms);
                 }
-                let r = Reviewed { key, median, flags, hints, off_usual };
+                let r = std::rc::Rc::new(Reviewed { key, median, flags, hints, off_usual });
                 *held = Some(r.clone());
                 r
             }
         };
         drop(held);
-        let Reviewed { median, flags, hints, off_usual, .. } = reviewed;
         Self {
             all,
-            median,
-            flags,
-            hints,
-            off_usual,
+            reviewed,
             after,
             before,
         }
@@ -349,7 +344,7 @@ impl<'a> Review<'a> {
     }
     fn marked(&self, lap: &Value) -> bool {
         let id = s(lap, "id");
-        self.flags.contains_key(id) || self.off_usual.contains_key(id)
+        self.reviewed.flags.contains_key(id) || self.reviewed.off_usual.contains_key(id)
     }
     fn lap_after(&self, lap: &Value) -> Option<&'a Value> {
         self.after.get(&n(lap, "finishedAt")).copied()
@@ -373,11 +368,11 @@ fn press_after(st: &State, r: &Review, lap: &Value) -> bool {
 /// The lap ending at the press the panel opens on: a press that looks off next to the lap, else the one after it.
 fn press_lap_for(st: &State, r: &Review, lap: &Value) -> Option<String> {
     let before = r.before.get(&n(lap, "startedAt")).copied();
-    if r.hints.contains_key(s(lap, "id")) {
+    if r.reviewed.hints.contains_key(s(lap, "id")) {
         return Some(s(lap, "id").into());
     }
     if let Some(b) = before
-        && r.hints.contains_key(s(b, "id"))
+        && r.reviewed.hints.contains_key(s(b, "id"))
     {
         return Some(s(b, "id").into());
     }
@@ -533,9 +528,9 @@ pub(super) fn panel(st: &State) -> El {
     for (i, lap) in visible.iter().enumerate() {
         let id = s(lap, "id").to_string();
         let is_selected = selected.is_some_and(|sel| s(sel, "id") == id);
-        let flag = match r.off_usual.get(&id) {
+        let flag = match r.reviewed.off_usual.get(&id) {
             Some(off) => off_usual_text(*off),
-            None => flag_text(r.flags.get(&id).copied(), r.median),
+            None => flag_text(r.reviewed.flags.get(&id).copied(), r.reviewed.median),
         };
         let open_id = id.clone();
         let cell = |el: El, w: f32| el.px(10.0).w(w).min_w(0.0);
@@ -616,7 +611,7 @@ pub(super) fn panel(st: &State) -> El {
         // A press that looks off sits between the two laps it joins: the older lap is the next row.
         if let Some(older) = visible.get(i + 1)
             && r.lap_after(older).is_some_and(|a| s(a, "id") == id)
-            && let Some(hint) = r.hints.get(s(older, "id"))
+            && let Some(hint) = r.reviewed.hints.get(s(older, "id"))
         {
             let older_id = s(older, "id").to_string();
             table = table.child(
@@ -842,7 +837,7 @@ fn fix_panel(st: &State, r: &Review, selected: Option<&Value>) -> El {
             press,
             press_after,
             press_running,
-            r.hints.get(s(press, "id")).copied(),
+            r.reviewed.hints.get(s(press, "id")).copied(),
         ) {
             aside = aside.child(editor);
         }
@@ -1154,16 +1149,12 @@ fn label_names(r: &Value) -> String {
 /// Runners matching the picker's search, the usual mix-ups first.
 fn matches<'a>(st: &'a State, fix: &Fix, lap: &Value) -> Vec<&'a Value> {
     let suggestions = nearby(&laps(st), &fix.lap_id);
+    let q = fold(fix.query.text.trim());
     let mut found: Vec<&Value> = runners(st)
         .into_iter()
         .filter(|r| fix.kind == FixKind::Split || r["id"] != lap["runnerId"])
         .filter(|r| {
-            matches_search(
-                s(r, "runnerNumber"),
-                s(r, "name"),
-                &label_names(r),
-                &fix.query.text,
-            )
+            matches_folded(s(r, "runnerNumber"), s(r, "name"), &label_names(r), &q)
         })
         .collect();
     found.sort_by(|a, b| {
