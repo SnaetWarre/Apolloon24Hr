@@ -4,7 +4,7 @@
 //! way Chart.js lays them out (same nice ticks, legend, axis titles).
 use super::chart_axis::{LabelSlot, visible_labels};
 use super::*;
-use rune::{Align, Color, Path, Shape, canvas, color::hex, el, oklch};
+use rune::{Align, Color, Path, Shape, canvas, color::hex, el};
 use std::collections::{HashMap, HashSet};
 use std::{cell::RefCell, rc::Rc};
 
@@ -74,7 +74,7 @@ fn pal(dark: bool) -> Pal {
         surface: t.card,
         surface2: c.surface2,
         surface3: c.surface3,
-        brand: oklch(0.57, 0.2, 264.0),
+        brand: tok::brand(dark).fill,
         chart_text: h(if dark { "#BDBDBD" } else { "#52525B" }),
         chart_muted: h(if dark { "#8C8C8C" } else { "#71717A" }),
         chart_grid: h(if dark { "#2A2A2A" } else { "#EDEDEF" }),
@@ -612,7 +612,7 @@ pub(super) fn modal(s: &State) -> Option<El> {
             .on_press_tx(move |s: &mut State, tx: &mut Tx| download(s, tx, file))
             .child(
                 text(label)
-                    .font(rune::TextStyle::new(13.0, 500.0))
+                    .font(rune::TextStyle::new(13.0, 500.0).features("'tnum' 1"))
                     .color(if quiet { p.ink2 } else { p.ink }),
             );
         if !quiet && !s.dark {
@@ -635,7 +635,7 @@ pub(super) fn modal(s: &State) -> Option<El> {
         .modal(true, |s: &mut State| s.analysis_page.export_open = false)
         .child(
             text("Exports bevatten altijd de volledige wedstrijd. De labelfilters op dit scherm tellen niet mee.")
-                .font(rune::TextStyle::new(13.5, 400.0).lh(19.0))
+                .font(rune::TextStyle::new(13.5, 400.0).features("'tnum' 1").lh(19.0))
                 .color(p.ink2)
                 .wrap()
                 .min_w(0.0)
@@ -644,7 +644,7 @@ pub(super) fn modal(s: &State) -> Option<El> {
         .child(item(0, false))
         .child(
             text("Voor MATLAB, R of andere scripts")
-                .font(rune::TextStyle::new(12.5, 400.0))
+                .font(rune::TextStyle::new(12.5, 400.0).features("'tnum' 1"))
                 .color(p.ink3)
                 .pt(8.0)
                 .pb(8.0),
@@ -664,7 +664,7 @@ fn section_header(title: &str, body: &str, p: &Pal, small: bool) -> El {
         .min_w(0.0)
         .child(
             text(title.to_string())
-                .font(rune::TextStyle::new(14.0, 600.0).tracking(-0.14))
+                .font(rune::TextStyle::new(14.0, 600.0).features("'tnum' 1").tracking(-0.14))
                 .color(p.ink)
                 .role("heading")
                 .level(2),
@@ -672,7 +672,7 @@ fn section_header(title: &str, body: &str, p: &Pal, small: bool) -> El {
         .child(
             text(body.to_string())
                 .font(
-                    rune::TextStyle::new(if small { 12.5 } else { 14.0 }, 400.0).lh(if small {
+                    rune::TextStyle::new(if small { 12.5 } else { 14.0 }, 400.0).features("'tnum' 1").lh(if small {
                         19.0
                     } else {
                         21.0
@@ -733,7 +733,7 @@ fn segmented(s: &State, key: &str, options: &[&str], active: u8, set: fn(&mut St
             .on_press(move |s: &mut State| set(s, i as u8))
             .child(
                 text(label.to_string())
-                    .font(rune::TextStyle::new(13.0, 500.0))
+                    .font(rune::TextStyle::new(13.0, 500.0).features("'tnum' 1"))
                     .color(if on { p.ink } else { p.ink2 }),
             );
         if on {
@@ -776,7 +776,7 @@ fn scope(s: &State, labels: &[Value]) -> El {
             .on_press(f)
             .child(
                 text(label.to_string())
-                    .font(rune::TextStyle::new(13.5, 500.0))
+                    .font(rune::TextStyle::new(13.5, 500.0).features("'tnum' 1"))
                     .color(p.ink),
             )
     };
@@ -826,7 +826,7 @@ fn scope(s: &State, labels: &[Value]) -> El {
                             .child(label_mark(s, label, on))
                             .child(
                                 text(name)
-                                    .font(rune::TextStyle::new(14.5, 500.0))
+                                    .font(rune::TextStyle::new(14.5, 500.0).features("'tnum' 1"))
                                     .color(if on { p.ink } else { p.ink3 })
                                     .wrap()
                                     .min_w(0.0),
@@ -852,7 +852,7 @@ fn scope(s: &State, labels: &[Value]) -> El {
             col()
                 .child(
                     text(title)
-                        .font(rune::TextStyle::new(13.0, 600.0))
+                        .font(rune::TextStyle::new(13.0, 600.0).features("'tnum' 1"))
                         .color(p.ink3)
                         .pt(8.0)
                         .pb(4.0),
@@ -927,7 +927,7 @@ fn stat_grid(cells: &[(&str, String)], p: &Pal) -> El {
                     .child(
                         text(value.clone())
                             .font(
-                                rune::TextStyle::new(size, 550.0)
+                                rune::TextStyle::new(size, 550.0).features("'tnum' 1")
                                     .lh(size * 1.2)
                                     .tracking(-0.02 * size),
                             )
@@ -963,7 +963,7 @@ fn section_nav(s: &State, p: &Pal) -> El {
                 .on_press(move |s: &mut State| s.analysis_page.section = i as u8)
                 .child(
                     text(label.to_string())
-                        .font(rune::TextStyle::new(13.5, 500.0))
+                        .font(rune::TextStyle::new(13.5, 500.0).features("'tnum' 1"))
                         .color(if on { p.ink } else { p.ink3 }),
                 ),
         );
@@ -1095,7 +1095,7 @@ fn race_section(s: &State, laps: &[&Value], k: &Kpis, no_labels: bool, p: &Pal) 
         if buckets.len() < 2 {
             pace = pace.child(
                 text("Nog maar één uur met rondes. De trend wordt zichtbaar naarmate de race vordert.")
-                    .font(rune::TextStyle::new(13.5, 400.0).lh(20.0))
+                    .font(rune::TextStyle::new(13.5, 400.0).features("'tnum' 1").lh(20.0))
                     .color(p.ink3)
                     .wrap()
                     .min_w(0.0)
@@ -1146,7 +1146,7 @@ fn race_section(s: &State, laps: &[&Value], k: &Kpis, no_labels: bool, p: &Pal) 
                 .center_y()
                 .child(
                     text(label.clone())
-                        .font(rune::TextStyle::new(13.5, 400.0))
+                        .font(rune::TextStyle::new(13.5, 400.0).features("'tnum' 1"))
                         .color(p.ink2)
                         .w(76.0),
                 )
@@ -1169,7 +1169,7 @@ fn race_section(s: &State, laps: &[&Value], k: &Kpis, no_labels: bool, p: &Pal) 
                 )
                 .child(
                     text(count.to_string())
-                        .font(rune::TextStyle::new(13.5, 700.0))
+                        .font(rune::TextStyle::new(13.5, 700.0).features("'tnum' 1"))
                         .color(p.ink2)
                         .w(40.0)
                         .align(Align::End),
@@ -1257,7 +1257,7 @@ fn cell_text(v: String, strong: bool, p: &Pal) -> El {
         .font(rune::TextStyle::new(
             13.0,
             if strong { 700.0 } else { 400.0 },
-        ))
+        ).features("'tnum' 1"))
         .color(p.ink)
 }
 fn table_with(heads: &[&str], rows: Vec<Vec<El>>, p: &Pal) -> El {
@@ -1273,7 +1273,7 @@ fn table_with(heads: &[&str], rows: Vec<Vec<El>>, p: &Pal) -> El {
                     .border_sides([0.0, 0.0, 1.0, 0.0], p.line)
                     .child(
                         text(h.to_string())
-                            .font(rune::TextStyle::new(12.0, 500.0))
+                            .font(rune::TextStyle::new(12.0, 500.0).features("'tnum' 1"))
                             .color(p.ink3),
                     ),
             )
@@ -1310,7 +1310,7 @@ fn runners_section(s: &State, laps: &[&Value], p: &Pal) -> El {
     insights.sort_by(|a, b| sort_key(a, b, mode));
     let search = text_input(
         &s.analysis_page.search,
-        rune::TextStyle::new(13.5, 400.0).lh(18.0),
+        rune::TextStyle::new(13.5, 400.0).features("'tnum' 1").lh(18.0),
     )
     .single_line()
     .key("analysis-runner-search")
@@ -1571,7 +1571,7 @@ fn spline(points: &[[f32; 2]], tension: f32) -> Path {
 }
 fn chart_text(v: String, size: f32, weight: f32, color: Color) -> El {
     text(v)
-        .font(rune::TextStyle::new(size, weight).lh(14.0))
+        .font(rune::TextStyle::new(size, weight).features("'tnum' 1").lh(14.0))
         .color(color)
 }
 fn legend(items: &[(&str, Color, Color)], p: &Pal) -> El {
@@ -1694,7 +1694,7 @@ fn pace_chart(buckets: &[Bucket], p: &Pal) -> El {
     let width = rune::memo::layout_with("pace-plot", |r| r[2]).unwrap_or_default();
     let mut xlabels = el().w_full().h(24.0).instant_changes();
     if width > 0.0 {
-        let font = rune::TextStyle::new(12.0, 500.0).lh(14.0);
+        let font = rune::TextStyle::new(12.0, 500.0).features("'tnum' 1").lh(14.0);
         let ticks: Vec<_> = buckets
             .iter()
             .enumerate()
@@ -1795,7 +1795,7 @@ fn trend_chart(points: &[(f64, i64)], p: &Pal) -> El {
         .h(26.0)
         .instant_changes();
     if width > 0.0 {
-        let font = rune::TextStyle::new(12.0, 400.0).lh(14.0);
+        let font = rune::TextStyle::new(12.0, 400.0).features("'tnum' 1").lh(14.0);
         let labels: Vec<_> = x_ticks
             .iter()
             .map(|v| {
