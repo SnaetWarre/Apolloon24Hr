@@ -175,6 +175,8 @@ pub struct State {
     clock_offset: i64,
     public_screens: public_screens::Screen,
     live_clocks: live_clock::Clocks,
+    /// The server moment the poll last asked to wake at, and that moment on Rune's clock.
+    next_wake: Option<(i64, f64)>,
     fixture: bool,
     route_seen: String,
 }
@@ -351,6 +353,7 @@ fn init_with_url(url: String) -> State {
         clock_offset: 0,
         public_screens: Default::default(),
         live_clocks: Default::default(),
+        next_wake: None,
         fixture: false,
         route_seen: String::new(),
         group: Default::default(),

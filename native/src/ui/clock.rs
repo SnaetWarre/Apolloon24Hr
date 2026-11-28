@@ -79,6 +79,15 @@ fn sample(s: &State) -> Sample {
 
 const IDLE_POLL_MS: i64 = 1000;
 
+/// The number to give Rune for the wake at server moment `due`: the one given before while it still
+/// names that moment and lies ahead, else `fresh`. When the server clock jumps, it asks anew.
+fn wake_number(before: Option<(i64, f64)>, due: i64, fresh: f64, now: f64) -> f64 {
+    match before {
+        Some((asked, at)) if asked == due && at > now && (at - fresh).abs() < 0.015 => at,
+        _ => fresh,
+    }
+}
+
 pub(super) fn advance(s: &mut State, tx: &mut Tx) -> bool {
     let now = s.server_now();
     advance_at(s, now, tx)
@@ -93,8 +102,16 @@ fn advance_at(s: &mut State, now: i64, tx: &mut Tx) -> bool {
     // Updates, file picks and browser navigation wake the window themselves, and timed work asks
     // for its own wake (`Sample::wake`). This slow poll keeps the desktop window's watchdog fed,
     // which takes a pulse every few seconds. In a browser every wake draws a whole frame.
-    let due = after.due.min(s.clock + IDLE_POLL_MS);
-    tx.wake_at(tx.clock() + (due - s.clock).max(1) as f64 / 1000.0);
+    // The idle poll lands on the race clock's seconds, so every poll before it asks for the same
+    // moment and the running clocks tick in that same frame.
+    let phase = live_clock::phase(s);
+    let due = after.due.min(phase + ((s.clock - phase).div_euclid(IDLE_POLL_MS) + 1) * IDLE_POLL_MS);
+    // Rune keeps every deadline it is given and only merges equal ones: a poll that asked for the
+    // same moment again with a slightly different clock reading would start a second chain of
+    // wakes, and every extra frame would add another. Ask for one moment with one number.
+    let at = wake_number(s.next_wake, due, tx.clock() + (due - s.clock).max(1) as f64 / 1000.0, tx.clock());
+    s.next_wake = Some((due, at));
+    tx.wake_at(at);
     before.values != after.values
 }
 
@@ -189,6 +206,27 @@ mod tests {
         assert_eq!(sample(&s).due, 5000);
         s.queue_page.filter = TextEdit::new("Gamma");
         assert_eq!(sample(&s).due, i64::MAX);
+    }
+
+    #[test]
+    fn polls_within_a_second_ask_rune_for_one_and_the_same_wake() {
+        let mut s = init_with_url("http://127.0.0.1:0".into());
+        s.page = 7;
+        s.snapshot = json!({"race":{"raceStartedAt":250}});
+        for now in [1300, 1777, 2249] {
+            advance_at(&mut s, now, &mut Tx::default());
+            assert_eq!(s.next_wake.unwrap().0, 2250, "the idle wake lands on the race clock's second");
+        }
+        advance_at(&mut s, 2250, &mut Tx::default());
+        assert_eq!(s.next_wake.unwrap().0, 3250);
+        // Rune clock 10.0 at server 1300: a later poll that reads the same moment a few ms off keeps
+        // the first number; one ahead or behind by a clock jump, or one already past, asks anew.
+        let first = (2250, 10.95);
+        assert_eq!(wake_number(Some(first), 2250, 10.952, 10.5), 10.95);
+        assert_eq!(wake_number(Some(first), 2250, 11.35, 10.5), 11.35);
+        assert_eq!(wake_number(Some(first), 2250, 10.55, 10.5), 10.55);
+        assert_eq!(wake_number(Some(first), 2250, 10.951, 11.0), 10.951);
+        assert_eq!(wake_number(Some(first), 3250, 11.95, 10.5), 11.95);
     }
 
     #[test]
