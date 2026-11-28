@@ -443,7 +443,7 @@ fn pill(s: &State, l: &Value) -> El {
         );
     } else {
         let color = rune::color::hex(st(l, "color")).unwrap_or(p.t.ink3);
-        b = b.child(rune::el().size(7.0, 7.0).radius(3.5).fill(color));
+        b = b.child(label_dot(color, s.dark));
     }
     b.child(
         text(st(l, "name").to_string())
@@ -2807,12 +2807,7 @@ fn add_dialog(s: &State, a: &Add) -> El {
                         .pixels_fit(image.pixels(), rune::SurfaceFit::Fit),
                 );
             } else {
-                chip = chip.child(
-                    rune::el()
-                        .size(7.0, 7.0)
-                        .radius(3.5)
-                        .fill(rune::color::hex(st(l, "color")).unwrap_or(p.t.ink3)),
-                );
+                chip = chip.child(label_dot(rune::color::hex(st(l, "color")).unwrap_or(p.t.ink3), s.dark));
             }
             chip = chip.child(
                 text(st(l, "name").to_string())

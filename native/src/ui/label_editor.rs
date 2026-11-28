@@ -724,9 +724,12 @@ fn label_row(s: &State, l: &Value, last: bool) -> El {
         true,
     ));
     let (did, dname) = (id.clone(), st(l, "name").to_string());
+    // Verwijder shows under the pointer or keyboard focus, as on Beheer › Lopers, instead of a red
+    // word on every row.
     let mut line = row()
         .gap(8.0)
         .items_end()
+        .hover_group()
         .child(
             row()
                 .grow(1.0)
@@ -746,6 +749,7 @@ fn label_row(s: &State, l: &Value, last: bool) -> El {
                 true,
                 false,
             )
+            .group_opacity(0.0, 1.0)
             .on_press(move |s: &mut State| remove_label(s, &did, &dname)),
         );
     if open {

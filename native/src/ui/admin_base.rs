@@ -461,7 +461,7 @@ pub(super) fn pill(s: &State, l: &Value, compact: bool) -> El {
                 .pixels_fit(image.pixels(), rune::SurfaceFit::Fit),
         );
     } else {
-        b = b.child(rune::el().size(7.0, 7.0).radius(3.5).fill(color));
+        b = b.child(label_dot(color, s.dark));
     }
     b.child(
         text(st(l, "name").to_string())
