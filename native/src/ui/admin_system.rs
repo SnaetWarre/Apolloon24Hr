@@ -294,7 +294,15 @@ pub(super) fn panel(s: &State) -> El {
         page.push(detected);
     }
     if let Some(url) = s.snapshot["host"]["url"].as_str() {
-        page.push(section("Schermen", s.dark).child(super::readiness::screen_links(s, url, "network-screen")));
+        let mut screens = section("Schermen", s.dark);
+        if s.recovery["system"]["apipa"] == true {
+            screens = screens.child(spaced(kit::notice_text(
+                s,
+                Tone::Alert,
+                "Deze laptop heeft nu een noodadres (169.254.x.x): er is geen netwerk gevonden. Controleer dat de kabel in de switch zit en dat de switch aan staat.",
+            )));
+        }
+        page.push(screens.child(super::readiness::screen_links(s, url, "network-screen")));
     }
     page.extend([backup_panel(s), about_panel(s), clear_panel(s)]);
     super::admin_base::stack(s, page)
@@ -510,6 +518,9 @@ fn backup_panel(s: &State) -> El {
     let b = &s.recovery["status"];
     let enabled = b["enabled"] == true;
     let busy = s.busy || b["inProgress"] == true;
+    if b.is_null() {
+        return section("Backups", s.dark).child(kit::copy("Backups laden…", s.dark));
+    }
     let mut out = section("Backups", s.dark).child(
         kit::copy(
             format!(
@@ -524,9 +535,6 @@ fn backup_panel(s: &State) -> El {
         )
         .mb(12.0),
     );
-    if b.is_null() {
-        return out;
-    }
     // With automatic backups off, the line above already says so: no banner repeats it.
     let latest = b["latest"]["createdAt"].as_i64();
     if latest.is_none() {

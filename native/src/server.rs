@@ -515,8 +515,13 @@ async fn action(host: Host, method: String, input: Value, origin: String) -> Res
     .map_err(|e| e.to_string())
     .and_then(|v| v)
 }
-/// Beheer › Systeem: this laptop's version, schema and data folder, and the laptops it can see.
+/// Beheer › Systeem: this laptop's version, schema and data folder, whether it found a network,
+/// and the laptops it can see.
 fn system_info(host: &Host) -> Value {
+    // A 169.254 address means the laptop found no network: no cable, or the switch is off.
+    let apipa = crate::host::addresses()
+        .first()
+        .is_some_and(|(_, ip, _)| ip.is_link_local());
     let data = crate::backups::database_path(&host.db.lock().unwrap())
         .ok()
         .and_then(|p| p.parent().map(|d| d.display().to_string()));
@@ -524,6 +529,7 @@ fn system_info(host: &Host) -> Value {
         "appVersion": crate::desktop::version(),
         "schemaVersion": 17,
         "dataPath": data,
+        "apipa": apipa,
         "nearbyLaptops": host.discovery.nearby(),
     })
 }
