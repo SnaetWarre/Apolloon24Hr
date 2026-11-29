@@ -686,10 +686,9 @@ fn section_header(title: &str, body: &str, p: &Pal, small: bool) -> El {
 fn panel(p: &Pal) -> El {
     col()
         .min_w(0.0)
-        .padding(16.0)
-        .radius(8.0)
-        .fill(p.surface)
-        .border(1.0, p.line)
+        .pt(16.0)
+        .pb(8.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], p.line)
 }
 fn empty_state(message: &str, p: &Pal) -> El {
     el().w_full()
@@ -890,10 +889,10 @@ fn scope(s: &State, labels: &[Value]) -> El {
 fn stat_grid(cells: &[(&str, String)], p: &Pal) -> El {
     let mut grid = col()
         .min_w(0.0)
-        .radius(8.0)
+        .radius(10.0)
         .fill(p.surface)
         .border(1.0, p.line)
-        .clip_rounded(8.0);
+        .clip_rounded(10.0);
     for (r, chunk) in cells.chunks(4).enumerate() {
         let mut line = row().w_full();
         for (c, (label, value)) in chunk.iter().enumerate() {

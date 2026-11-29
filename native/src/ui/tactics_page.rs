@@ -921,14 +921,13 @@ fn t(v: impl Into<String>, size: f32, weight: f32, color: Color) -> El {
     text(v.into()).font(font(size, weight)).color(color)
 }
 
-/// `.panel`.
+/// A section on the page: a hairline above it, no box.
 fn panel(k: &Ink) -> El {
     col()
         .min_w(0.0)
-        .padding(16.0)
-        .radius(8.0)
-        .fill(k.card)
-        .border(1.0, k.line)
+        .pt(16.0)
+        .pb(8.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.line)
 }
 
 /// `TacticsSectionHeader` (kicker hidden by CSS): h2 and a quiet paragraph, 12 below.
@@ -1200,10 +1199,10 @@ fn stats_grid(k: &Ink, label: &str, stats: Vec<El>) -> El {
         .role("region")
         .label(label.to_string())
         .min_w(0.0)
-        .radius(8.0)
+        .radius(10.0)
         .fill(k.card)
         .border(1.0, k.line)
-        .clip_rounded(8.0);
+        .clip_rounded(10.0);
     for (i, st) in stats.into_iter().enumerate() {
         g = g.child(st.h_full());
         if i + 1 < n {
@@ -1872,10 +1871,9 @@ fn scenario(s: &State, k: &Ink, has_own: bool, has_rival: bool) -> El {
     col()
         .w(320.0)
         .min_w(320.0)
-        .padding(16.0)
-        .radius(8.0)
-        .fill(k.card)
-        .border(1.0, k.line)
+        .pt(16.0)
+        .pb(8.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.line)
         .child(section_header(
             k,
             "Doelverloop",
