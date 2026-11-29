@@ -123,7 +123,7 @@ pub fn window_key(pressed: bool, repeat: bool, control_focused: bool) {
         send_event(json!({"stage":"window_key","id":"native-input","lapId":null,"repeat":repeat,"controlFocused":control_focused,"us":realtime_us()}));
     }
 }
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 pub fn frame_stage_event(event: &rune::FrameStageEvent) {
     if let Some(stage) = native_stage(event.stage(), event.boundary()) {
         if stage == "redraw_begin" { FRAME.with(|f| f.borrow_mut().redraw_us = Some(realtime_us())); }
@@ -131,7 +131,7 @@ pub fn frame_stage_event(event: &rune::FrameStageEvent) {
         if stage == "redraw_begin" { frame_stage("build_begin"); }
     }
 }
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 fn native_stage(stage: rune::FrameStage, boundary: rune::StageBoundary) -> Option<&'static str> {
     use rune::{FrameStage as F, StageBoundary as B};
     let begin = boundary == B::Begin;
@@ -155,20 +155,20 @@ fn native_stage(stage: rune::FrameStage, boundary: rune::StageBoundary) -> Optio
         _ => return None,
     })
 }
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 #[derive(Default)]
 struct FrameTrace { redraw_us: Option<f64> }
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 thread_local! { static FRAME: std::cell::RefCell<FrameTrace> = std::cell::RefCell::new(FrameTrace::default()); }
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 static ACKS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 pub fn ack_draw_enqueue(lap: &str) {
     if !enabled() { return; }
     emit("ack_draw_enqueue", "native-ack", Some(lap));
     ACKS.lock().unwrap().push(lap.to_owned());
 }
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 pub fn frame_encoded(frame: &rune::FrameEncoded) {
     if frame.outcome() != rune::FrameOutcome::Drawn { return; }
     let now = realtime_us();
