@@ -3,11 +3,11 @@ use rune::color::hex;
 use rune::tok::Theme;
 use rune::{Color, TextStyle, oklch};
 
-pub const BODY: TextStyle = TextStyle::new(13.0, 400.0);
-pub const LABEL: TextStyle = TextStyle::new(12.5, 500.0);
-pub const TITLE: TextStyle = TextStyle::new(18.0, 600.0);
-pub const LABEL_REGULAR: TextStyle = TextStyle::new(12.5, 400.0);
-pub const NAV: TextStyle = TextStyle::new(14.5, 500.0);
+pub const BODY: TextStyle = TextStyle::new(13.0, 400.0).features("'tnum' 1");
+pub const LABEL: TextStyle = TextStyle::new(12.5, 500.0).features("'tnum' 1");
+pub const TITLE: TextStyle = TextStyle::new(18.0, 600.0).tracking(-0.2).features("'tnum' 1");
+pub const LABEL_REGULAR: TextStyle = TextStyle::new(12.5, 400.0).features("'tnum' 1");
+pub const NAV: TextStyle = TextStyle::new(14.0, 500.0).features("'tnum' 1");
 
 pub fn sidebar(dark: bool) -> Color {
     if dark {

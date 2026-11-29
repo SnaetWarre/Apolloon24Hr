@@ -6,16 +6,25 @@ pub(super) fn ts(size: f32, weight: f32) -> rune::TextStyle {
     rune::TextStyle::new(size, weight).features("'tnum' 1")
 }
 
-/// A group of rows: one rounded block, rows split by a line.
+/// A group of rows straight on the panel, split by hairlines, as OpenCode lists are.
 pub(super) fn group(s: &State) -> El {
     let t = tok::theme(s.dark);
     col()
         .w_full()
         .min_w(0.0)
-        .radius(12.0)
+        .border_sides([1.0, 0.0, 1.0, 0.0], t.card_border)
+}
+
+/// The one boxed block a screen keeps: who is on the track, or the race in numbers.
+pub(super) fn card(s: &State) -> El {
+    let t = tok::theme(s.dark);
+    col()
+        .w_full()
+        .min_w(0.0)
+        .radius(10.0)
         .fill(t.card)
         .border(1.0, t.card_border)
-        .clip_rounded(12.0)
+        .clip_rounded(10.0)
 }
 
 /// One row of a group; every row but the first has a line above it.
@@ -24,8 +33,8 @@ pub(super) fn item(s: &State, first: bool) -> El {
     let r = row()
         .w_full()
         .min_w(0.0)
-        .min_h(50.0)
-        .px(18.0)
+        .min_h(48.0)
+        .px(8.0)
         .py(8.0)
         .gap(14.0)
         .center_y();
@@ -42,11 +51,11 @@ pub(super) fn label(s: &State, title: &str, count: Option<usize>) -> El {
     let mut r = row()
         .gap(6.0)
         .center_y()
-        .px(4.0)
-        .pb(10.0)
-        .child(text(title.to_string()).font(ts(15.0, 550.0)).color(c.ink2));
+        .px(8.0)
+        .pb(6.0)
+        .child(text(title.to_string()).font(ts(14.0, 500.0)).color(c.ink2));
     if let Some(n) = count {
-        r = r.child(text(n.to_string()).font(ts(15.0, 400.0)).color(c.ink3));
+        r = r.child(text(n.to_string()).font(ts(14.0, 400.0)).color(c.ink3));
     }
     r
 }
@@ -62,17 +71,9 @@ pub(super) fn number(s: &State, value: &str, size: f32, w: f32) -> El {
 /// A small tag after a name: praise ("Snelste", "Eigen record") in green, anything else in grey.
 pub(super) fn flag(s: &State, value: &str, good: bool) -> El {
     let c = tok::tones(s.dark);
-    row()
-        .h(22.0)
-        .px(8.0)
-        .center()
-        .radius(6.0)
-        .fill(if good { c.go_wash } else { c.surface3 })
-        .child(
-            text(value.to_string())
-                .font(ts(12.0, 500.0))
-                .color(if good { c.go } else { c.ink2 }),
-        )
+    text(value.to_string())
+        .font(ts(12.5, 500.0))
+        .color(if good { c.go } else { c.ink3 })
 }
 
 /// A row of numbers in one group, each with its name above.
@@ -102,7 +103,7 @@ pub(super) fn stats(s: &State, facts: Vec<(&str, El)>) -> El {
         }
         r = r.child(cell);
     }
-    group(s).child(r)
+    card(s).child(r)
 }
 
 /// A clock split in its whole seconds and its tenth: "1:12" and ".4".
@@ -133,7 +134,7 @@ pub(super) fn now_block(s: &State) -> El {
         .iter()
         .find(|r| !race["activeRunnerId"].is_null() && r["id"] == race["activeRunnerId"]);
     let next = super::timing_page::waiting(s).into_iter().next();
-    let mut block = group(s).key("now-block").px(20.0).pt(18.0).pb(16.0);
+    let mut block = card(s).key("now-block").px(20.0).pt(18.0).pb(16.0);
     let Some(current) = current else {
         let message = if !race["raceFinishedAt"].is_null() {
             "De race is afgesloten."

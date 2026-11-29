@@ -374,11 +374,11 @@ fn nav_link(s: &State, i: usize) -> El {
         .label(PAGES[i])
         .focusable(true)
         .press_on_return()
-        .h(36.0)
+        .h(32.0)
         .px(if s.collapsed { 0.0 } else { 10.0 })
-        .gap(12.0)
+        .gap(10.0)
         .center_y()
-        .radius(8.0)
+        .radius(6.0)
         .hover(if s.dark { c.surface2 } else { c.surface3 })
         .on_press_tx(move |s: &mut State, tx: &mut Tx| {
             tx.instant();
