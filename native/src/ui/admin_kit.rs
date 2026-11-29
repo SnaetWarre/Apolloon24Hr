@@ -192,7 +192,7 @@ pub(super) fn segmented(
             .focusable(true)
             .press_on_return()
             .disabled(disabled)
-            .h(26.0)
+            .h(30.0)
             .px(10.0)
             .center()
             .radius(4.0)

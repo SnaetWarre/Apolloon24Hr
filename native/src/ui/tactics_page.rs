@@ -965,8 +965,7 @@ fn segmented(
         .role("group")
         .label(label.to_string())
         .gap(2.0)
-        // 2 px inside the 1 px border (a border here takes no room of its own).
-        .padding(3.0)
+        .padding(2.0)
         .radius(6.0)
         .border(1.0, k.line)
         .fill(k.surface2);
@@ -980,7 +979,7 @@ fn segmented(
             .checked(is)
             .focusable(true)
             .press_on_return()
-            .h(26.0)
+            .h(30.0)
             .px(10.0)
             .center_y()
             .radius(4.0)
@@ -2510,12 +2509,9 @@ fn hour_editor(s: &State, k: &Ink, start: f64, elapsed: f64, _paces: &[f64]) -> 
     let open = p.hour_open;
     let mut d = col()
         .min_w(0.0)
-        .px(16.0)
         .pt(12.0)
         .pb(if open { 16.0 } else { 12.0 })
-        .radius(8.0)
-        .fill(k.card)
-        .border(1.0, k.line)
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.line)
         .role("group")
         .child(
             row()

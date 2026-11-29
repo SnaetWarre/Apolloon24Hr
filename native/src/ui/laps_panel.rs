@@ -735,10 +735,9 @@ fn fix_panel(st: &State, r: &Review, selected: Option<&Value>) -> El {
         .label("Ronde verbeteren")
         .w(400.0)
         .gap(12.0)
-        .padding(18.0)
-        .radius(12.0)
-        .fill(t.card)
-        .border(1.0, t.card_border);
+        .pl(20.0)
+        .py(4.0)
+        .border_sides([0.0, 0.0, 0.0, 1.0], t.card_border);
     let Some(lap) = selected else {
         return aside.child(
             text("Klik op een ronde om ze te verbeteren. Een wissel die te laat of te vroeg gedrukt werd, schuif je hier met knoppen van een seconde.")

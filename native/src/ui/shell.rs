@@ -689,7 +689,7 @@ pub(super) fn header_actions(s: &State) -> Vec<El> {
     }
 }
 
-/// `.btn.btn--sm`: 28 high, 13px medium label, optional 15px leading icon.
+/// A page-header button: 34 high like every header control, 13px medium label, optional 15px leading icon.
 pub(super) fn header_button(key: &str, label: &str, glyph: Option<&'static str>, dark: bool) -> El {
     let t = tok::theme(dark);
     let c = tok::tones(dark);
@@ -699,8 +699,8 @@ pub(super) fn header_button(key: &str, label: &str, glyph: Option<&'static str>,
         .label(label.to_string())
         .focusable(true)
         .press_on_return()
-        .h(28.0)
-        .px(10.0)
+        .h(34.0)
+        .px(12.0)
         .gap(8.0)
         .center_y()
         .radius(6.0)
