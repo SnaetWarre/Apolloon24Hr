@@ -4,6 +4,8 @@ All notable changes to Apolloon Telsysteem will be documented in this file.
 
 ## [Unreleased]
 
+- Beheer › Systeem & herstel heeft geen paneel meer om het netwerkadres van een laptop vast te zetten: geef elke laptop een vast adres in de router. De links naar de publieksschermen staan onder Schermen, en backups maken en terugzetten staan samen onder Backups.
+
 ## [6.2.0]
 
 - De publieksschermen en Wachtrij tonen een nieuwe ronde sneller na een druk op de spatiebalk.

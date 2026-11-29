@@ -175,14 +175,10 @@ next laptop where Timing is open becomes the Timing laptop without
 The laptops find each other by their announcements, also when every address
 changes at once (another router, new DHCP leases). Browsers (TVs, extra
 screens) only know the address they opened and the laptops they learned
-while connected, so give each laptop a fixed address anyway: a DHCP
-reservation on the event router, or, when the router cannot be configured,
-Beheer › Systeem & herstel › Vast netwerkadres on each laptop. That panel pins
-the wired adapter through the operating system's permission prompt, opens TCP
-5173 and UDP 45737 in the firewall, and switches the adapter back to DHCP
-after the event; its scripts are also downloadable for manual use. On
-Windows the installer already opens the same two firewall rules (it asks for
-permission once, only when a rule is missing) and removes them on uninstall.
+while connected, so give each laptop a fixed address anyway with a DHCP
+reservation on the event router. On Windows the installer opens TCP 5173 and
+UDP 45737 in the firewall (it asks for permission once, only when a rule is
+missing) and removes them on uninstall.
 
 ## Backup Policy
 
@@ -232,7 +228,7 @@ listed once.
 
 Restoring a backup, from any linked laptop:
 
-1. Open Beheer › Systeem & herstel › Backup terugzetten on the laptop that
+1. Open Beheer › Systeem & herstel › Backups on the laptop that
    holds the backup; each laptop lists its own.
 2. Click Terugzetten next to the backup. The confirmation shows how many
    runners and laps it holds, and warns when the race was running then.
@@ -255,13 +251,13 @@ every start the server runs `PRAGMA quick_check` on a read-only connection
 When SQLite cannot read the file, the server moves `data/app.db` and its
 `-wal` and `-shm` files to `data/app.damaged-<time>.sqlite`, unchanged, and
 starts with an empty database. The `backups/` folder stays as it was. The
-welcome screen and Beheer › Systeem & herstel › Herstelbackups name the file
+welcome screen and Beheer › Systeem & herstel › Backups name the file
 it put aside. Then:
 
 1. Link the laptop to the group again. An empty laptop links by itself
    within a few seconds; otherwise click Koppelen on the welcome screen.
 2. When no other laptop holds the data, restore one of this laptop's own
-   backups in Beheer › Systeem & herstel › Backup terugzetten.
+   backups in Beheer › Systeem & herstel › Backups.
 
 The desktop app says "De databank op deze laptop is beschadigd en kon niet
 opzij gezet worden." only when moving the file failed, for example because a

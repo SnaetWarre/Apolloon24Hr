@@ -7,7 +7,6 @@ pub mod chrome;
 pub mod config;
 #[cfg(feature = "desktop")]
 pub mod installer;
-pub mod net_setup;
 pub mod race_guard;
 pub mod startup_error;
 pub mod supervisor;

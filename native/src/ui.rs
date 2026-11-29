@@ -2832,10 +2832,12 @@ mod tests {
     fn scroll_to(rt: &mut Runtime<State>, key: &str) {
         for _ in 0..20 {
             rt.frame(1.0 / 60.0);
-            if rt.find(key).is_some_and(|(_, y)| y > 60.0 && y < 720.0) {
+            let y = rt.find(key).map(|(_, y)| y);
+            if y.is_some_and(|y| y > 60.0 && y < 720.0) {
                 return;
             }
-            rt.wheel(1100.0, 650.0, -160.0);
+            // Towards the element: up when it is above the view, down otherwise.
+            rt.wheel(1100.0, 650.0, if y.is_some_and(|y| y <= 60.0) { 160.0 } else { -160.0 });
         }
         panic!("Could not scroll to {key}");
     }
