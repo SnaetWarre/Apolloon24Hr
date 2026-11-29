@@ -2,12 +2,8 @@ import { createHash } from 'node:crypto';
 import { access, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const inputs = [
-  'native/patches/rune/apolloon.patch',
-  'native/patches/rune/revision',
-  'native/scripts/prepare-rune.sh',
-  'native/scripts/build-web.sh',
-];
+const patch = 'native/patches/rune/apolloon.patch';
+const inputs = [patch, 'native/patches/rune/revision', 'native/scripts/prepare-rune.sh', 'native/scripts/build-web.sh'];
 const artifacts = ['native/target/release/apolloon-native', 'native/web-dist/index.html'];
 const stampFile = 'native/target/release/.six-screens-build-stamp';
 
@@ -28,7 +24,14 @@ async function optional(read) {
 
 export async function ensureBenchmarkBuild(build, { root = process.cwd(), log = console.log } = {}) {
   const stamp = path.join(root, stampFile);
-  const current = runeBuildStamp(await Promise.all(inputs.map((file) => readFile(path.join(root, file)))));
+  const current = runeBuildStamp(
+    await Promise.all(
+      inputs.map(async (file) => {
+        const read = () => readFile(path.join(root, file));
+        return file === patch ? ((await optional(read)) ?? '') : read();
+      })
+    )
+  );
   const saved = await optional(() => readFile(stamp, 'utf8'));
   const missing = [];
   for (const file of artifacts) {

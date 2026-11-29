@@ -76,6 +76,16 @@ try {
   });
   await page.addInitScript((cpuOnly) => {
     Object.defineProperty(navigator, 'gpu', { get: () => undefined, configurable: true });
+    if (!cpuOnly) {
+      // Rune keeps CPU-first pages off software GPUs, so present SwiftShader as hardware to keep the
+      // WebGL2 handover covered on a GPU-less host.
+      const getParameter = WebGL2RenderingContext.prototype.getParameter;
+      WebGL2RenderingContext.prototype.getParameter = function (name) {
+        if (name === 0x9245 || name === 0x1f00) return 'Apolloon check';
+        if (name === 0x9246 || name === 0x1f01) return 'ANGLE (Apolloon check GPU)';
+        return getParameter.call(this, name);
+      };
+    }
     if (cpuOnly) {
       const getContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (kind, ...options) {

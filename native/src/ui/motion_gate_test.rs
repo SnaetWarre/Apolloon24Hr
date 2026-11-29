@@ -64,6 +64,20 @@ const ALLOW: &[AllowRow] = &[
         "the NET BINNEN tag moves to the new lap, which rises in",
     )
     .max(1),
+    AllowRow::new(
+        "ink-overlap",
+        "",
+        "lap/",
+        "a new lap crossfades the outgoing runner, lap and queue rows into the incoming ones in place",
+    )
+    .max(52),
+    AllowRow::new(
+        "ink-overlap",
+        "",
+        "open/timing-finish|open/analysis-export",
+        "the finish dialog and the export menu open over the page behind them",
+    )
+    .max(10),
 ];
 
 /// A race in progress, as the server reports it, before and after one more lap.

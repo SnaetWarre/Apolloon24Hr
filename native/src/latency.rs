@@ -118,12 +118,72 @@ fn send_event(event: Value) {
 
 /// A Space or Enter press as the window got it from the system, before Rune routes it, so a
 /// trace can tell a press the window never got from one a control took before `on_key`.
-pub fn window_key(key: &str, repeat: bool, control_focused: bool) {
-    if enabled() {
-        send_event(json!({"stage":"window_key","id":"native-input","lapId":null,"key":key,"repeat":repeat,"controlFocused":control_focused,"us":realtime_us()}));
+pub fn window_key(pressed: bool, repeat: bool, control_focused: bool) {
+    if enabled() && pressed {
+        send_event(json!({"stage":"window_key","id":"native-input","lapId":null,"repeat":repeat,"controlFocused":control_focused,"us":realtime_us()}));
     }
 }
-
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
+pub fn frame_stage_event(event: &rune::FrameStageEvent) {
+    if let Some(stage) = native_stage(event.stage(), event.boundary()) {
+        if stage == "redraw_begin" { FRAME.with(|f| f.borrow_mut().redraw_us = Some(realtime_us())); }
+        frame_stage(stage);
+        if stage == "redraw_begin" { frame_stage("build_begin"); }
+    }
+}
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
+fn native_stage(stage: rune::FrameStage, boundary: rune::StageBoundary) -> Option<&'static str> {
+    use rune::{FrameStage as F, StageBoundary as B};
+    let begin = boundary == B::Begin;
+    Some(match stage {
+        F::Redraw => if begin { "redraw_begin" } else { "redraw_end" },
+        F::DisplayLink => if begin { "pacing_begin" } else { "pacing_end" },
+        F::Acquire => if begin { "acquire_begin" } else { "acquire_end" },
+        F::Runtime => if begin { "runtime_begin" } else { "runtime_end" },
+        F::View => if begin { "view_begin" } else { "view_end" },
+        F::Commit => if begin { "commit_begin" } else { "commit_end" },
+        F::Layout => if begin { "layout_begin" } else { "layout_end" },
+        F::Text => if begin { "text_begin" } else { "text_end" },
+        F::GlyphAtlas => if begin { "glyph_begin" } else { "glyph_end" },
+        F::Paint => if begin { "paint_begin" } else { "paint_end" },
+        F::Apply => if begin { "runtime_apply_begin" } else { "runtime_apply_end" },
+        F::Upload if begin => "build_end",
+        F::Submit => if begin { "submit_begin" } else { "submit_end" },
+        F::Present => if begin { "present_begin" } else { "present_end" },
+        F::TextWarm => if begin { "text_warm_begin" } else { "text_warm_end" },
+        F::SystemFontFallback => if begin { "font_fallback_begin" } else { "font_fallback_end" },
+        _ => return None,
+    })
+}
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
+#[derive(Default)]
+struct FrameTrace { redraw_us: Option<f64> }
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
+thread_local! { static FRAME: std::cell::RefCell<FrameTrace> = std::cell::RefCell::new(FrameTrace::default()); }
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
+static ACKS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
+pub fn ack_draw_enqueue(lap: &str) {
+    if !enabled() { return; }
+    emit("ack_draw_enqueue", "native-ack", Some(lap));
+    ACKS.lock().unwrap().push(lap.to_owned());
+}
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
+pub fn frame_encoded(frame: &rune::FrameEncoded) {
+    if frame.outcome() != rune::FrameOutcome::Drawn { return; }
+    let now = realtime_us();
+    let at = |instant: std::time::Instant| now - instant.elapsed().as_secs_f64() * 1e6;
+    FRAME.with(|f| {
+        let mut f = f.borrow_mut();
+        let redraw = f.redraw_us.take();
+        if frame.urgent_admitted() {
+            emit_at("urgent_state_admission", "native-frame", None, redraw.unwrap_or_else(|| at(frame.started().unwrap_or(frame.at()))));
+        }
+        let pending = std::mem::take(&mut *ACKS.lock().unwrap());
+        for lap in &pending { emit_at("ack_draw_build", "native-ack", Some(lap), redraw.unwrap_or_else(|| at(frame.started().unwrap_or(frame.at())))); }
+        for lap in pending { emit_at("ack_draw_present", "native-ack", Some(&lap), frame.present_returned().map_or(now, at)); }
+    });
+}
 pub fn window_focus(focused: bool) {
     if enabled() {
         send_event(json!({"stage":"window_focus","id":"native-input","lapId":null,"focused":focused,"us":realtime_us()}));
