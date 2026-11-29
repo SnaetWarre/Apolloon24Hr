@@ -702,9 +702,7 @@ fn available_now(s: &State) -> El {
     let mut panel = col()
         .key("available-now")
         .role("group")
-        .radius(8.0)
-        .fill(p.surface)
-        .border(1.0, p.line)
+        .border_sides([1.0, 0.0, 1.0, 0.0], p.line)
         .padding(1.0)
         .child(
             row()
@@ -718,7 +716,7 @@ fn available_now(s: &State) -> El {
                 .focusable(true)
                 .press_on_return()
                 .min_h(40.0)
-                .px(16.0)
+                .px(8.0)
                 .gap(8.0)
                 .center_y()
                 .on_press(|s: &mut State| {
@@ -776,7 +774,7 @@ fn available_now(s: &State) -> El {
         );
     panel = panel.child(
         row()
-            .px(16.0)
+            .px(8.0)
             .pb(12.0)
             .gap(16.0)
             .center_y()
@@ -842,8 +840,8 @@ fn available_now(s: &State) -> El {
             .min_h(53.0)
             .pt(6.0)
             .pb(7.0)
-            .pl(12.0)
-            .pr(16.0)
+            .pl(8.0)
+            .pr(10.0)
             .gap(10.0)
             .center_y()
             .hover(p.t.surface2)
@@ -1210,11 +1208,8 @@ fn board(s: &State) -> El {
             .label(title)
             .grow(grow)
             .min_w(0.0)
-            .radius(8.0)
-            .fill(p.surface)
-            .border(1.0, if hint.is_some() { p.brand } else { p.line })
+            .border_sides([1.0, 0.0, 1.0, 0.0], p.line)
             .padding(1.0)
-            .clip_rounded(8.0)
             .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
                 s.queue_page.rects.insert(lane_key.clone(), rect);
                 tx.live_only();
@@ -1222,7 +1217,7 @@ fn board(s: &State) -> El {
             .child(
                 row()
                     .h(42.0)
-                    .px(16.0)
+                    .px(8.0)
                     .gap(12.0)
                     .center_y()
                     .justify_between()
@@ -1245,8 +1240,13 @@ fn board(s: &State) -> El {
                     })
                     .child(rows),
             );
+        // The lane is a box only while a runner is dragged over it: that is where it drops.
         if hint.is_some() {
-            lane = lane.shadow(0.0, 0.0, p.brand);
+            lane = lane
+                .radius(8.0)
+                .clip_rounded(8.0)
+                .border(1.0, p.brand)
+                .shadow(0.0, 0.0, p.brand);
         }
         lanes = lanes.child(lane);
     }
@@ -1254,9 +1254,7 @@ fn board(s: &State) -> El {
     let mut completed = col()
         .key("queue-completed")
         .role("group")
-        .radius(8.0)
-        .fill(p.surface)
-        .border(1.0, p.line)
+        .border_sides([1.0, 0.0, 1.0, 0.0], p.line)
         .padding(1.0)
         .child(
             row()
@@ -1270,7 +1268,7 @@ fn board(s: &State) -> El {
                 .focusable(true)
                 .press_on_return()
                 .min_h(40.0)
-                .px(16.0)
+                .px(8.0)
                 .gap(8.0)
                 .center_y()
                 .on_press(|s: &mut State| s.queue_page.ran_open = !s.queue_page.ran_open)
@@ -1300,7 +1298,7 @@ fn board(s: &State) -> El {
             ran_rows = ran_rows.child(empty(s, "Geen gelopen lopers voor deze selectie."));
         }
         completed = completed
-            .child(row().px(16.0).pb(8.0).child(toggle_row(
+            .child(row().px(8.0).pb(8.0).child(toggle_row(
                 s,
                 "queue-show-hidden",
                 "Verborgen gelopen tonen",
@@ -1395,7 +1393,7 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
         .pr(10.0)
         .gap(10.0)
         .center_y()
-        .fill(if next { p.brand_wash } else { p.surface })
+        .fill(if next { p.brand_wash } else { rune::Color::TRANSPARENT })
         .border_sides([0.0, 0.0, 1.0, 0.0], p.line)
         .opacity(if dragging { 0.3 } else { 1.0 })
         .child(

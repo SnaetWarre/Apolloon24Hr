@@ -21,10 +21,9 @@ fn moment(s: &State, title: &str, body: &str, action: El) -> El {
         .min_w(0.0)
         .self_stretch()
         .gap(8.0)
-        .padding(18.0)
-        .radius(12.0)
-        .fill(p.surface)
-        .border(1.0, p.line)
+        .pt(16.0)
+        .pb(8.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], p.line)
         .items_start()
         .child(kit::h3(title, s.dark))
         .child(
@@ -57,7 +56,7 @@ pub(super) fn panel(s: &State) -> El {
         }
     });
     let link = |key: &str, title: &str, glyph: &'static str, page: usize| {
-        kit::btn_el(s, key.to_string(), title, Kind::Plain, true, Some(glyph), false)
+        kit::btn_el(s, key.to_string(), title, Kind::Plain, false, Some(glyph), false)
             .on_press_tx(move |s: &mut State, tx: &mut Tx| {
                 tx.instant();
                 s.page = page;
