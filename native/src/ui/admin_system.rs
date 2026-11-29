@@ -1,72 +1,22 @@
-//! Beheer › Systeem & herstel: linked laptops, the fixed network address, recovery backups,
-//! restoring one, clearing the race after a test run, the database counts and this installation.
-//! Port of src/components/admin/{SystemSection,RestorePanel,ClearRacePanel,AboutPanel}.tsx and
-//! src/components/NetworkSetupPanel.tsx.
+//! Beheer › Systeem & herstel: linked laptops, the screen links, backups and restoring one, this
+//! installation, and clearing the race after a test run.
 //!
 //! Linking laptops (`cluster.*`) runs on the Rust server when `CLUSTER_ENABLED=true` (src/cluster).
-//! Static address changes and installation controls use the desktop integrations. Those controls
-//! require a request from the same laptop.
+//! Installation controls use the desktop integrations and require a request from the same laptop.
 use super::admin_kit::{self as kit, Kind, Tone};
 use super::*;
-use rune::{Span, text::Link};
+use rune::Span;
 
 const SHOWN_AT_FIRST: usize = 8;
-const UNDO_PHRASE: &str = "VOORBIJ";
-const SCRIPTS: [(&str, &str); 5] = [
-    (
-        "Windows vastzetten-script",
-        "/event-network/Set-ApolloonStaticIp.ps1",
-    ),
-    (
-        "Linux/macOS vastzetten-script",
-        "/event-network/set-apolloon-static-ip.sh",
-    ),
-    (
-        "controle-script (Windows)",
-        "/event-network/Test-ApolloonNetwork.ps1",
-    ),
-    (
-        "terugzetten-script (Linux/macOS)",
-        "/event-network/revert-apolloon-dhcp.sh",
-    ),
-    (
-        "terugzetten-script (Windows)",
-        "/event-network/Revert-ApolloonDhcp.ps1",
-    ),
-];
-
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub(super) enum NetPhase {
-    #[default]
-    Idle,
-    ConfirmMake,
-    WaitingMake,
-    ConfirmRevert,
-    WaitingRevert,
-}
-
 pub(super) struct Panel {
-    ip: TextEdit,
-    gateway: TextEdit,
-    undo: TextEdit,
-    event_over: bool,
-    pub(super) phase: NetPhase,
-    revert_open: bool,
     pub(super) manual_open: bool,
     other_url: TextEdit,
     show_all: bool,
     copied_at: Option<i64>,
     folder_error: Option<String>,
-    /// The waiting line under the network buttons.
-    message: Option<String>,
     /// The last clear also removed the runners (`Alles wissen`).
     clearing_all: bool,
-    /// `/api/net/profile` of this laptop; null until read, `"error"` when reading failed.
-    net_profile: Value,
-    /// Following a started network change until the address changed (`pollUntil`).
-    net_wait: Option<NetWait>,
-    /// When the profile, the update status and the diagnostics were last asked for.
-    profile_asked: Option<i64>,
+    /// When the update status was last asked for.
     update_asked: Option<i64>,
     /// `{status, lastInstall}` of the desktop app's update flow.
     update: Value,
@@ -74,20 +24,12 @@ pub(super) struct Panel {
     desktop_diagnostics: Value,
     pub(super) setup: super::cluster_setup::Setup,
 }
-pub(super) struct NetWait {
-    elevation: Value,
-    /// The address being pinned; None while reverting to automatic.
-    wanted: Option<String>,
-    ticks: u32,
-    answers: u32,
-}
 const SAME_VERSION: &str = "Installeer dezelfde versie op alle laptops, en nooit tijdens de race: laptops met een andere versie koppelen niet met elkaar.";
 
 pub(super) fn clocks(s: &State, clock: &mut clock::Sample) {
     if let Some(at) = s.system.copied_at { clock.until(at + 2000); }
-    // `refresh` asks again for a moving update every second and for a changing network every two.
+    // `refresh` asks again for a moving update every second.
     if let Some(at) = s.system.update_asked { clock.wake(at + 1000); }
-    if s.system.net_wait.is_some() && let Some(at) = s.system.profile_asked { clock.wake(at + 2000); }
     for at in [s.recovery["status"]["latest"]["createdAt"].as_i64(), s.snapshot["race"]["raceStartedAt"].as_i64()].into_iter().flatten() {
         clock.value(kit::relative_age(at, s.clock));
     }
@@ -101,22 +43,12 @@ pub(super) fn clocks(s: &State, clock: &mut clock::Sample) {
 impl Default for Panel {
     fn default() -> Self {
         Self {
-            ip: TextEdit::new(""),
-            gateway: TextEdit::new(""),
-            undo: TextEdit::new(""),
-            event_over: false,
-            phase: NetPhase::Idle,
-            revert_open: false,
             manual_open: false,
             other_url: TextEdit::new(""),
             show_all: false,
             copied_at: None,
             folder_error: None,
-            message: None,
             clearing_all: false,
-            net_profile: Value::Null,
-            net_wait: None,
-            profile_asked: None,
             update_asked: None,
             update: Value::Null,
             update_problem: None,
@@ -181,9 +113,6 @@ pub(super) fn owns(s: &State, method: &str) -> bool {
             | "backups.restore"
             | "race.clear"
             | "settings.updatePublicRecordMode"
-            | "net.makeStatic"
-            | "net.revertDhcp"
-            | "net.profile"
             | "update.status"
             | "update.check"
             | "update.install"
@@ -268,32 +197,6 @@ pub(super) fn succeeded(s: &mut State, method: &str, result: &Value) {
                 None => "Gekoppeld.".into(),
             };
         }
-        "net.makeStatic" | "net.revertDhcp" => {
-            s.system.phase = if method == "net.makeStatic" {
-                NetPhase::WaitingMake
-            } else {
-                NetPhase::WaitingRevert
-            };
-            let hint = net_profile(s)["elevateHint"]
-                .as_str()
-                .unwrap_or("Het systeem vraagt nu om toestemming");
-            s.system.message = Some(format!("{hint} — bevestig op deze laptop en wacht op de melding “Gelukt!”…"));
-            let wanted = (method == "net.makeStatic").then(|| s.system.ip.text.trim().to_string());
-            s.system.net_wait = Some(NetWait { elevation: result["elevationId"].clone(), wanted, ticks: 0, answers: 0 });
-            s.system.profile_asked = Some(s.server_now());
-        }
-        "net.profile" => {
-            s.system.net_profile = result.clone();
-            if let Some(suggestion) = result["suggestion"].as_object() {
-                if s.system.ip.text.is_empty() {
-                    s.system.ip = TextEdit::new(suggestion["ip"].as_str().unwrap_or(""));
-                }
-                if s.system.gateway.text.is_empty() {
-                    s.system.gateway = TextEdit::new(suggestion["gateway"].as_str().unwrap_or(""));
-                }
-            }
-            follow_net_change(s);
-        }
         "update.status" => s.system.update = result.clone(),
         "update.check" => s.system.update_asked = None,
         "update.install" => {
@@ -309,21 +212,6 @@ pub(super) fn succeeded(s: &mut State, method: &str, result: &Value) {
 /// A failed action of this section; the reason itself is in `s.error`.
 pub(super) fn failed(s: &mut State, method: &str) {
     match method {
-        "net.makeStatic" | "net.revertDhcp" => {
-            s.system.phase = NetPhase::Idle;
-            s.system.message = None;
-            let reason = std::mem::take(&mut s.error);
-            let text = if method == "net.makeStatic" {
-                "Vastzetten mislukt"
-            } else {
-                "Terugzetten mislukt"
-            };
-            net_failed(s, text, reason);
-        }
-        "net.profile" => {
-            s.error.clear();
-            s.system.net_profile = json!("error");
-        }
         "update.status" | "update.check" | "desktop.diagnostics" => s.error.clear(),
         "update.install" => s.system.update_problem = Some(std::mem::take(&mut s.error)),
         "desktop.openUrl" => {}
@@ -346,126 +234,15 @@ pub(super) fn failed(s: &mut State, method: &str) {
     }
 }
 
-// ---------- Laptop tools: network profile, updates, diagnostics ----------
-
-fn net_profile(s: &State) -> &Value {
-    if s.system.net_profile.is_object() {
-        &s.system.net_profile
-    } else {
-        &s.recovery["system"]["profile"]
-    }
-}
-fn net_failed(s: &mut State, text: &str, reason: String) {
-    let detail = if reason.contains("alleen op de laptop zelf") {
-        format!(
-            "{reason} Open Beheer op die laptop zelf (dus niet via het netwerk) en probeer het daar."
-        )
-    } else {
-        reason
-    };
-    s.admin.toast = Some(admin_base::Toast {
-        text: text.into(),
-        detail,
-        error: true,
-        at: s.server_now(),
-    });
-}
-/// `pollUntil`: every profile read while a change runs decides whether it worked, failed or timed out.
-fn follow_net_change(s: &mut State) {
-    let Some(mut wait) = s.system.net_wait.take() else {
-        return;
-    };
-    let next = s.system.net_profile.clone();
-    let primary = &next["primary"];
-    wait.ticks += 1;
-    if primary.is_object() && !primary["dhcp"].is_null() {
-        wait.answers += 1;
-    }
-    let make = wait.wanted.is_some();
-    let text = if make {
-        "Vastzetten mislukt"
-    } else {
-        "Terugzetten mislukt"
-    };
-    let done = match &wait.wanted {
-        Some(ip) => primary["address"].as_str() == Some(ip.as_str()) && primary["dhcp"] == false,
-        None => primary["dhcp"] == true,
-    };
-    let elevation = &next["lastElevation"];
-    if done {
-        s.system.phase = NetPhase::Idle;
-        s.system.message = None;
-        let (text, detail) = match &wait.wanted {
-            Some(ip) => (
-                format!("Dit adres is nu vast: {ip}."),
-                format!("Andere apparaten blijven bereikbaar op http://{ip}:5173."),
-            ),
-            None => {
-                s.system.event_over = false;
-                s.system.undo = TextEdit::new("");
-                (
-                    "Dit toestel haalt zijn adres weer automatisch op.".into(),
-                    "Vergeet niet ook de kabel eruit te halen als je naar school-wifi gaat.".into(),
-                )
-            }
-        };
-        s.admin.toast = Some(admin_base::Toast {
-            text,
-            detail,
-            error: false,
-            at: s.server_now(),
-        });
-        return;
-    }
-    let reason = if !wait.elevation.is_null()
-        && elevation["id"] == wait.elevation
-        && elevation["state"] == "failed"
-    {
-        Some(
-            elevation["message"]
-                .as_str()
-                .unwrap_or("De netwerkwijziging is mislukt. Er is niets veranderd.")
-                .to_string(),
-        )
-    } else if wait.answers >= 45 {
-        Some(if make {
-            "Er is niets veranderd. Waarschijnlijk is de toestemming geweigerd of weggeklikt. Probeer het opnieuw."
-        } else {
-            "Er is niets veranderd. Waarschijnlijk is de toestemming geweigerd of weggeklikt."
-        }.to_string())
-    } else if wait.ticks >= 90 {
-        Some("Dit toestel liet niet zien of het adres vast of automatisch is, dus het is niet zeker of het gelukt is. Herlaad deze pagina over een minuut om het na te kijken.".to_string())
-    } else {
-        None
-    };
-    match reason {
-        Some(reason) => {
-            s.system.phase = NetPhase::Idle;
-            s.system.message = None;
-            net_failed(s, text, reason);
-        }
-        None => s.system.net_wait = Some(wait),
-    }
-}
-/// While Systeem & herstel is open: read the network profile (every 2 s during a change), and on
-/// the desktop app the update status (every second while it changes) and the diagnostics once.
+/// While Systeem & herstel is open on the desktop app: read the update status (every second while
+/// it changes) and the diagnostics once.
 pub(super) fn refresh(s: &mut State) {
     // The UI tests drive this section without these background reads holding the one request slot.
-    if cfg!(test) || s.busy || !s.connected || s.page != 8 || s.admin_section != 6 {
+    if cfg!(test) || cfg!(target_arch = "wasm32") || s.busy || !s.connected || s.page != 8 || s.admin_section != 6 {
         return;
     }
     let now = s.server_now();
     let due = |asked: Option<i64>, every: i64| asked.is_none_or(|at| now - at >= every);
-    if s.system.net_profile.is_null() && s.system.profile_asked.is_none()
-        || s.system.net_wait.is_some() && due(s.system.profile_asked, 2000)
-    {
-        s.system.profile_asked = Some(now);
-        s.send("net.profile", json!({}));
-        return;
-    }
-    if cfg!(target_arch = "wasm32") {
-        return;
-    }
     if s.system.desktop_diagnostics.is_null() {
         s.system.desktop_diagnostics = json!({});
         s.send("desktop.diagnostics", json!({}));
@@ -516,14 +293,18 @@ pub(super) fn panel(s: &State) -> El {
         }
         page.push(detected);
     }
-    page.extend([
-        network_panel(s),
-        backup_panel(s),
-        restore_panel(s),
-        clear_panel(s),
-        database_panel(s),
-        about_panel(s),
-    ]);
+    if let Some(url) = s.snapshot["host"]["url"].as_str() {
+        let mut screens = section("Schermen", s.dark);
+        if s.recovery["system"]["apipa"] == true {
+            screens = screens.child(spaced(kit::notice_text(
+                s,
+                Tone::Alert,
+                "Deze laptop heeft nu een noodadres (169.254.x.x): er is geen netwerk gevonden. Controleer dat de kabel in de switch zit en dat de switch aan staat.",
+            )));
+        }
+        page.push(screens.child(super::readiness::screen_links(s, url, "network-screen")));
+    }
+    page.extend([backup_panel(s), about_panel(s), clear_panel(s)]);
     super::admin_base::stack(s, page)
 }
 
@@ -717,325 +498,7 @@ pub(super) fn disclosure(
         .child(kit::strong_text(title, p.t.ink2, s.dark))
 }
 
-// ---------- Vast netwerkadres ----------
-
-fn network_panel(s: &State) -> El {
-    let p = kit::pal(s.dark);
-    let sys = &s.system;
-    let mut out = section("Vast netwerkadres", s.dark);
-    if sys.net_profile.is_null() && s.recovery["system"].is_null() {
-        return out.child(kit::copy("Bezig met opzoeken…", s.dark).mb(12.0));
-    }
-    if sys.net_profile == "error" {
-        out = out.child(spaced(kit::notice_text(
-            s,
-            Tone::Alert,
-            "Netwerkprofiel mislukt.",
-        )));
-    }
-    let profile = net_profile(s);
-    let primary = &profile["primary"];
-    let is_static = primary.is_object() && primary["dhcp"] == false;
-    let busy = matches!(sys.phase, NetPhase::WaitingMake | NetPhase::WaitingRevert);
-    out = out.child(
-        kit::strong_text(
-            "Deze stap doe je **één keer per laptop, op die laptop zelf**, met de netwerkkabel erin. Daarna verandert het adres nooit meer en blijven alle schermen werken.",
-            p.t.ink2,
-            s.dark,
-        )
-        .wrap()
-        .max_w(kit::COPY_MAX)
-        .mb(12.0),
-    );
-    if profile["apipa"] == true {
-        out = out.child(spaced(kit::notice_text(
-            s,
-            Tone::Alert,
-            "Deze laptop heeft nu een noodadres (169.254.x.x): er is geen netwerk gevonden. Controleer dat de kabel in de switch zit en dat de switch aan staat.",
-        )));
-    }
-    if primary.is_object() && profile["apipa"] != true {
-        let source = match primary["dhcp"].as_bool() {
-            None => "adresbron onbekend",
-            Some(true) => "automatisch adres (kan veranderen!)",
-            Some(false) => "vast adres (blijft staan!)",
-        };
-        let line = format!(
-            "**Nu:** {} (adapter: {}) · {source}",
-            st(primary, "address"),
-            st(primary, "name")
-        );
-        out = out.child(spaced(kit::notice_text(s, Tone::Hint, &line)));
-    }
-    if let Some(url) = s.snapshot["host"]["url"].as_str() {
-        out = out.child(spaced(super::readiness::screen_links(
-            s,
-            url,
-            "network-screen",
-        )));
-    }
-    if let Some(manager) = profile["manager"].as_str() {
-        out = out.child(spaced(kit::notice_text(
-            s,
-            Tone::Hint,
-            &format!("Beheerd door **{manager}**."),
-        )));
-    }
-    let elevate = profile["elevateMethod"].is_string();
-    if !elevate {
-        out = out.child(spaced(kit::notice_text(
-            s,
-            Tone::Hint,
-            &format!(
-                "Automatisch vastzetten kan op dit toestel ({}) niet vanuit de app. Doe het handmatig, of download hieronder het script voor de Windows- en Linux-laptops.",
-                st(profile, "platform")
-            ),
-        )));
-    }
-    let prefix = profile["suggestion"]["prefixLength"]
-        .as_i64()
-        .or(primary["prefixLength"].as_i64())
-        .unwrap_or(24);
-    if elevate && !is_static {
-        let confirm_hint = match profile["elevateHint"].as_str() {
-            Some(hint) => format!(", bevestig ({})", hint.to_lowercase()),
-            None => ", bevestig de toestemmingsvraag".into(),
-        };
-        out = out.child(
-            kit::strong_text(
-                &format!("**Stap 1:** controleer het adres hieronder (meestal klopt wat er al staat). **Stap 2:** klik op de knop{confirm_hint} en wacht op de melding **“Gelukt!”**. Herhaal dit op elke laptop met een ander adres."),
-                p.t.ink2,
-                s.dark,
-            )
-            .wrap()
-            .max_w(kit::COPY_MAX)
-            .mb(12.0),
-        );
-        if profile["primaryWired"] == false {
-            out = out.child(spaced(kit::notice_text(
-                s,
-                Tone::Warn,
-                "**Deze laptop is via wifi verbonden.** Steek de netwerkkabel in: alleen een bedrade verbinding wordt vastgezet, zodat je wifi thuis of op school nooit verandert.",
-            )));
-        }
-        let field = |title: &str,
-                     edit: &TextEdit,
-                     key: &str,
-                     placeholder: &str,
-                     f: fn(&mut State) -> &mut TextEdit| {
-            col()
-                .grow(1.0)
-                .min_w(180.0)
-                .gap(4.0)
-                .child(
-                    text(title.to_string())
-                        .font(kit::ts(13.5, 400.0))
-                        .color(p.ink),
-                )
-                .child(
-                    kit::input(s, edit, key, title, placeholder)
-                        .disabled(busy)
-                        .on_edit(f),
-                )
-        };
-        out = out.child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .my(12.0)
-                .child(field(
-                    "Vast adres voor deze laptop",
-                    &sys.ip,
-                    "net-ip",
-                    "192.168.1.211",
-                    |s| &mut s.system.ip,
-                ))
-                .child(field(
-                    "Gateway (alleen als er een router is, anders leeg laten)",
-                    &sys.gateway,
-                    "net-gateway",
-                    "192.168.1.1 of leeg",
-                    |s| &mut s.system.gateway,
-                )),
-        );
-        let ip = sys.ip.text.trim().to_string();
-        if sys.phase == NetPhase::ConfirmMake {
-            let label = format!(
-                "Ja, maak {} nu vast",
-                if ip.is_empty() {
-                    "dit adres".to_string()
-                } else {
-                    format!("{ip}/{prefix}")
-                }
-            );
-            out = out.child(
-                row()
-                    .gap(8.0)
-                    .mt(12.0)
-                    .child(kit::btn(s, "net-make-yes", &label, Kind::Primary, false, None, busy || ip.is_empty(), move |s| {
-                        let gateway = s.system.gateway.text.trim().to_string();
-                        s.send(
-                            "net.makeStatic",
-                            json!({"ip":s.system.ip.text.trim(),"prefixLength":prefix,"gateway":if gateway.is_empty(){Value::Null}else{json!(gateway)}}),
-                        );
-                    }))
-                    .child(kit::btn(s, "net-make-no", "Toch niet", Kind::Ghost, false, None, busy, |s| s.system.phase = NetPhase::Idle)),
-            );
-        } else {
-            out = out.child(
-                kit::btn(
-                    s,
-                    "net-make",
-                    if busy {
-                        "Bezig met controleren…"
-                    } else {
-                        "Maak dit adres vast"
-                    },
-                    Kind::Primary,
-                    false,
-                    None,
-                    busy || ip.is_empty() || profile["primaryWired"] == false,
-                    |s| {
-                        s.system.message = None;
-                        s.system.phase = NetPhase::ConfirmMake;
-                    },
-                )
-                .self_start(),
-            );
-        }
-    }
-    if is_static {
-        out = out.child(spaced(kit::notice_text(
-            s,
-            Tone::Hint,
-            &format!(
-                "**Dit adres staat vast:** {}. Goed zo — hier hoef je niets meer te doen tot het evenement voorbij is.",
-                st(primary, "address")
-            ),
-        )));
-    }
-    if elevate {
-        let ready = sys.event_over && sys.undo.text.trim().to_uppercase() == UNDO_PHRASE;
-        let mut details = col().w_full().gap(8.0).child(disclosure(
-            s,
-            "net-revert-open",
-            "**Na het evenement: adres weer automatisch maken** (hiervoor moet je twee keer bevestigen)",
-            sys.revert_open,
-            |s| s.system.revert_open = !s.system.revert_open,
-        ));
-        if sys.revert_open {
-            details = details
-                .child(kit::copy(
-                    "Zolang het adres vast staat, werkt school-wifi vaak niet. Zet het daarom na het evenement terug. Dit kan pas als je hieronder bevestigt dat het evenement echt voorbij is.",
-                    s.dark,
-                ))
-                .child(kit::notice(
-                    s,
-                    Tone::Hint,
-                    kit::toggle_row(s, "net-event-over", "Het evenement is helemaal voorbij (echt waar).", sys.event_over, busy, |s| {
-                        s.system.event_over = !s.system.event_over
-                    }),
-                ))
-                .child(
-                    col()
-                        .gap(4.0)
-                        .child(text(format!("Typ {UNDO_PHRASE} om te bewijzen dat je het meent")).font(kit::ts(13.5, 400.0)).color(p.ink))
-                        .child(kit::input(s, &sys.undo, "net-undo", "Bevestigingswoord", UNDO_PHRASE).disabled(busy).on_edit(|s: &mut State| &mut s.system.undo)),
-                );
-            details = details.child(if sys.phase == NetPhase::ConfirmRevert {
-                row()
-                    .gap(8.0)
-                    .child(kit::btn(
-                        s,
-                        "net-revert-yes",
-                        "Ja, zet terug op automatisch",
-                        Kind::Primary,
-                        false,
-                        None,
-                        busy || !ready,
-                        |s| {
-                            let text = s.system.undo.text.trim().to_uppercase();
-                            s.send(
-                                "net.revertDhcp",
-                                json!({"eventOver":true,"confirmText":text}),
-                            );
-                        },
-                    ))
-                    .child(kit::btn(
-                        s,
-                        "net-revert-no",
-                        "Toch niet",
-                        Kind::Ghost,
-                        false,
-                        None,
-                        busy,
-                        |s| s.system.phase = NetPhase::Idle,
-                    ))
-            } else {
-                kit::btn(
-                    s,
-                    "net-revert",
-                    "Zet terug op automatisch",
-                    Kind::Ghost,
-                    false,
-                    None,
-                    busy || !ready,
-                    |s| {
-                        s.system.message = None;
-                        s.system.phase = NetPhase::ConfirmRevert;
-                    },
-                )
-                .help(if !sys.event_over {
-                    "Vink eerst aan dat het evenement voorbij is".to_string()
-                } else if !ready {
-                    format!("Typ eerst {UNDO_PHRASE}")
-                } else {
-                    "Zet het adres terug op automatisch (DHCP)".to_string()
-                })
-                .self_start()
-            });
-        }
-        out = out.child(spaced(kit::notice(s, Tone::Hint, details)));
-    }
-    // The download links, as one paragraph with underlined links in brand ink.
-    let mut plain = String::from("Liever met de hand of op een andere laptop? Download: ");
-    let mut spans = Vec::new();
-    let mut links = Vec::new();
-    for (i, (title, path)) in SCRIPTS.iter().enumerate() {
-        if i > 0 {
-            plain.push_str(" · ");
-        }
-        let start = plain.len();
-        plain.push_str(&title.replace('-', "-\u{200b}"));
-        spans.push(
-            Span::new(start, plain.len())
-                .color(p.brand_ink)
-                .underline(p.brand_ink),
-        );
-        links.push(Link::new(start..plain.len(), *path).label(*title));
-    }
-    let mut paragraph = rune::rich(plain, spans)
-        .key("net-scripts")
-        .font(kit::ts(13.5, 400.0).lh(20.25))
-        .color(p.t.ink2)
-        .min_w(0.0)
-        .max_w(kit::COPY_MAX)
-        .mt(4.0)
-        .mb(12.0)
-        .on_link(|s: &mut State, path: &str, tx: &mut Tx| open_server_file(s, path, tx));
-    for link in links {
-        paragraph = paragraph.link(link);
-    }
-    out = out.child(paragraph);
-    if let Some(message) = &sys.message {
-        out = out.child(spaced(
-            kit::notice_text(s, Tone::Hint, message).role("status"),
-        ));
-    }
-    out
-}
-
-/// Opens a file the server hands out (a script, a backup) for download.
+/// Opens a backup the server hands out for download.
 fn open_server_file(s: &mut State, path: &str, tx: &mut Tx) {
     #[cfg(target_arch = "wasm32")]
     let _ = s;
@@ -1049,47 +512,32 @@ fn open_server_file(s: &mut State, path: &str, tx: &mut Tx) {
     let _ = tx.open_url(&url);
 }
 
-// ---------- Herstelbackups ----------
+// ---------- Backups ----------
 
 fn backup_panel(s: &State) -> El {
     let b = &s.recovery["status"];
-    let p = kit::pal(s.dark);
     let enabled = b["enabled"] == true;
     let busy = s.busy || b["inProgress"] == true;
-    let mut out = section("Herstelbackups", s.dark).child(
+    if b.is_null() {
+        return section("Backups", s.dark).child(kit::copy("Backups laden…", s.dark));
+    }
+    let mut out = section("Backups", s.dark).child(
         kit::copy(
-            if enabled {
-                "Apolloon maakt tijdens gebruik automatisch gecontroleerde kopieën van de database en bewaart de recentste."
-            } else {
-                "Automatische backups zijn op deze installatie uitgeschakeld. Handmatige backups blijven beschikbaar."
-            },
+            format!(
+                "{} Zet er een terug bij een fout die al op alle laptops staat, zoals een verwijderde loper of een verkeerde import: alle gekoppelde laptops gaan samen terug.",
+                if enabled {
+                    "Apolloon maakt tijdens gebruik automatisch gecontroleerde kopieën van de database en bewaart de recentste."
+                } else {
+                    "Automatische backups zijn op deze installatie uitgeschakeld; handmatige backups kan je altijd maken."
+                }
+            ),
             s.dark,
         )
         .mb(12.0),
     );
-    if b.is_null() {
-        return out;
-    }
     // With automatic backups off, the line above already says so: no banner repeats it.
-    if let Some(created) = b["latest"]["createdAt"].as_i64() {
-        out = out.child(
-            kit::strong_text(
-                &format!(
-                    "**Laatste backup:** {} · {} · {} · gecontroleerd · {} bewaard",
-                    kit::date_time(created),
-                    kit::relative_age(created, s.clock),
-                    kit::file_size(b["latest"]["sizeBytes"].as_i64().unwrap_or(0)),
-                    b["retainedCount"]
-                ),
-                p.ink,
-                s.dark,
-            )
-            .wrap()
-            .w_full()
-            .py(12.0)
-            .border_sides([1.0, 0.0, 1.0, 0.0], p.line),
-        );
-    } else {
+    let latest = b["latest"]["createdAt"].as_i64();
+    if latest.is_none() {
         out = out.child(spaced(kit::notice_text(
             s,
             Tone::Alert,
@@ -1131,12 +579,25 @@ fn backup_panel(s: &State) -> El {
         Some(at) if enabled => kit::clock(at),
         _ => "niet gepland".into(),
     };
+    let latest = match latest {
+        Some(created) => format!(
+            "{} · {}",
+            kit::date_time(created),
+            kit::relative_age(created, s.clock)
+        ),
+        None => "nog geen".into(),
+    };
     out = out.child(
         kit::metrics(
             s,
             vec![
+                ("Laatste backup".into(), kit::value_text(latest, s.dark)),
                 (
-                    "Volgende automatische backup".into(),
+                    "Bewaard".into(),
+                    kit::value_text(kit::count_label(b["retainedCount"].as_i64().unwrap_or(0), "backup", "backups"), s.dark),
+                ),
+                (
+                    "Volgende automatisch".into(),
                     kit::value_text(next, s.dark),
                 ),
                 ("Vrije opslag".into(), kit::value_text(free, s.dark)),
@@ -1182,40 +643,25 @@ fn backup_panel(s: &State) -> El {
             .on_press_tx(move |s: &mut State, tx: &mut Tx| open_server_file(s, &path, tx)),
         );
     }
-    out.child(actions).child(
+    out = out.child(actions).child(
         kit::copy(
-            "Download regelmatig een kopie naar een USB-stick. De gekoppelde laptops beschermen tegen een defect toestel; deze versies beschermen ook tegen een fout die naar alle laptops gekopieerd is.",
+            "Download regelmatig een kopie naar een USB-stick: de gekoppelde laptops beschermen tegen een defect toestel, een kopie ook tegen een fout die naar alle laptops gekopieerd is.",
             s.dark,
         )
         .mt(12.0),
-    )
+    );
+    restore_list(s, out)
 }
 
-// ---------- Backup terugzetten ----------
-
-fn restore_panel(s: &State) -> El {
+/// The backups to go back to, newest first, under the backup status.
+fn restore_list(s: &State, mut out: El) -> El {
     let p = kit::pal(s.dark);
-    let mut out = section("Backup terugzetten", s.dark).child(
-        kit::copy(
-            "Voor een fout die al op alle laptops staat, zoals een verwijderde loper of een verkeerde import. Alle gekoppelde laptops gaan samen terug; niemand hoeft iets af te sluiten.",
-            s.dark,
-        )
-        .mb(12.0),
-    );
     let records = s.recovery["backups"]
         .as_array()
         .cloned()
         .unwrap_or_default();
     if records.is_empty() {
-        return out.child(spaced(kit::notice_text(
-            s,
-            Tone::Hint,
-            if s.recovery.is_null() {
-                "Backups laden…"
-            } else {
-                "Er is op deze laptop nog geen backup."
-            },
-        )));
+        return out;
     }
     let line = || {
         row()
@@ -1226,7 +672,7 @@ fn restore_panel(s: &State) -> El {
             .center_y()
             .border_sides([0.0, 0.0, 1.0, 0.0], p.line)
     };
-    let mut table = col().w_full().min_w(0.0).child(
+    let mut table = col().w_full().min_w(0.0).mt(20.0).child(
         line()
             .child(kit::th("Tijdstip", s.dark).w(260.0))
             .child(kit::th("Soort", s.dark).w(160.0))
@@ -1347,39 +793,6 @@ fn clear_panel(s: &State) -> El {
                 .child(kit::btn(s, "clear-race", if s.busy { "Wissen..." } else { "Race wissen" }, Kind::Danger, false, None, s.busy, ask(false)))
                 .child(kit::btn(s, "clear-everything", "Alles wissen", Kind::DangerOutline, false, None, s.busy, ask(true))),
         )
-}
-
-// ---------- Database status ----------
-
-fn database_panel(s: &State) -> El {
-    let p = kit::pal(s.dark);
-    let all = runners(s);
-    let waiting = all.iter().filter(|r| r["status"] == "waiting").count();
-    let labels = s.snapshot["labels"].as_array().map_or(0, Vec::len);
-    let stat = |name: &str, value: usize| {
-        col()
-            .grow(1.0)
-            .min_w(160.0)
-            .child(
-                text(name.to_string())
-                    .font(kit::ts(12.5, 400.0).lh(18.75))
-                    .color(p.t.ink3),
-            )
-            .child(
-                text(value.to_string())
-                    .font(kit::ts(20.0, 550.0).lh(24.0).tracking(-0.4))
-                    .color(p.ink)
-                    .mt(2.0),
-            )
-    };
-    section("Database status", s.dark).child(
-        row()
-            .w_full()
-            .gap(12.0)
-            .child(stat("Lopers", all.len()))
-            .child(stat("Labels", labels))
-            .child(stat("In wachtrij", waiting)),
-    )
 }
 
 // ---------- Over deze installatie ----------
@@ -1695,10 +1108,6 @@ fn about_panel(s: &State) -> El {
                 .min_w(0.0),
         ));
         widths.push(None);
-    } else {
-        // The empty third column of the grid.
-        facts.push((String::new(), rune::el()));
-        widths.push(None);
     }
     let mut out =
         section("Over deze installatie", s.dark).child(kit::metrics(s, facts, &widths).gap(20.0));
@@ -1998,12 +1407,14 @@ mod tests {
     fn reveal(rt: &mut Runtime<State>, key: &str) {
         for _ in 0..30 {
             rt.frame(0.2);
-            if rt.find(key).is_some_and(|(_, y)| y > 60.0 && y < 720.0) {
+            let y = rt.find(key).map(|(_, y)| y);
+            if y.is_some_and(|y| y > 60.0 && y < 720.0) {
                 return;
             }
-            rt.wheel(1100.0, 650.0, -160.0);
+            // Towards the element: up when it is above the view, down otherwise.
+            rt.wheel(1100.0, 650.0, if y.is_some_and(|y| y <= 60.0) { 160.0 } else { -160.0 });
         }
-        panic!("Could not scroll to {key}");
+        panic!("Could not scroll to {key}: {:?}", rt.find(key));
     }
     /// A server on a fresh on-disk database (backups need a file), and the UI on a Beheer section.
     fn start(
@@ -2068,42 +1479,6 @@ mod tests {
         reveal(&mut rt, "update-install");
         press(&mut rt, "update-install");
         assert!(rt.state.admin.confirm.is_none());
-    }
-    #[test]
-    fn a_pinned_address_is_followed_until_the_profile_shows_it() {
-        let (mut rt, _db, _host, _root) = start(6, |_| {});
-        let s = &mut rt.state;
-        s.system.phase = super::NetPhase::WaitingMake;
-        s.system.net_wait = Some(super::NetWait {
-            elevation: json!("e1"),
-            wanted: Some("192.168.1.211".into()),
-            ticks: 0,
-            answers: 0,
-        });
-        s.system.net_profile = json!({"primary":{"address":"192.168.1.20","dhcp":true},"lastElevation":{"id":"e1","state":"waiting"}});
-        super::follow_net_change(s);
-        assert!(s.system.net_wait.is_some(), "still waiting");
-        s.system.net_profile = json!({"primary":{"address":"192.168.1.211","dhcp":false}});
-        super::follow_net_change(s);
-        assert!(s.system.net_wait.is_none() && s.system.phase == super::NetPhase::Idle);
-        assert_eq!(
-            s.admin.toast.as_ref().unwrap().text,
-            "Dit adres is nu vast: 192.168.1.211."
-        );
-        // A refused password prompt stops the wait at once.
-        s.system.net_wait = Some(super::NetWait {
-            elevation: json!("e2"),
-            wanted: None,
-            ticks: 0,
-            answers: 0,
-        });
-        s.system.net_profile = json!({"primary":{"address":"192.168.1.211","dhcp":false},"lastElevation":{"id":"e2","state":"failed","message":"Geweigerd."}});
-        super::follow_net_change(s);
-        let toast = s.admin.toast.as_ref().unwrap();
-        assert_eq!(
-            (toast.text.as_str(), toast.detail.as_str(), toast.error),
-            ("Terugzetten mislukt", "Geweigerd.", true)
-        );
     }
     fn setting(db: &Arc<Mutex<crate::db::Db>>) -> Value {
         db.lock()
@@ -2202,7 +1577,7 @@ mod tests {
     }
 
     #[test]
-    fn system_section_shows_the_address_clears_the_race_after_its_dialog_and_copies_the_diagnosis()
+    fn system_section_clears_the_race_after_its_dialog_and_copies_the_diagnosis()
     {
         let (mut rt, db, host, root) = start(6, |db| {
             db.mutation(
@@ -2211,8 +1586,6 @@ mod tests {
             )
             .unwrap();
         });
-        let profile = &rt.state.recovery["system"]["profile"];
-        assert_eq!(profile["elevateMethod"], Value::Null);
         assert_eq!(rt.state.recovery["system"]["schemaVersion"], 17);
         // Race wissen asks first, in the reference's words; Annuleer keeps everything.
         reveal(&mut rt, "clear-race");

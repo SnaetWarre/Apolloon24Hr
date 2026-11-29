@@ -473,31 +473,6 @@ async fn health(State(host): State<Host>) -> Json<Value> {
     let active = !race["raceStartedAt"].is_null() && race["raceFinishedAt"].is_null();
     Json(json!({"ok":true,"runtime":"rust","releaseId":std::env::var("APOLLOON_RELEASE_ID").ok(),"schemaVersion":17,"race":{"active":active}}))
 }
-async fn net_profile() -> Json<Value> {
-    let profile = tokio::task::spawn_blocking(crate::desktop::net_setup::profile).await;
-    Json(match profile {
-        Ok(profile) => json!({"ok":true,"profile":profile}),
-        Err(_) => json!({"ok":false,"error":"Netwerkprofiel lezen mislukt"}),
-    })
-}
-async fn net_action(
-    Path(action): Path<String>,
-    axum::extract::ConnectInfo(remote): axum::extract::ConnectInfo<std::net::SocketAddr>,
-    Json(input): Json<Value>,
-) -> axum::response::Response {
-    if !remote.ip().to_canonical().is_loopback() {
-        return (StatusCode::FORBIDDEN, Json(json!({"ok":false,"error":"Alleen op deze laptop zelf."}))).into_response();
-    }
-    let result = tokio::task::spawn_blocking(move || match action.as_str() {
-        "make-static" => crate::desktop::net_setup::make_static(&input),
-        "revert-dhcp" => crate::desktop::net_setup::revert_dhcp(&input),
-        _ => json!({"ok":false,"error":"Onbekende netwerkactie"}),
-    })
-    .await
-    .unwrap_or_else(|_| json!({"ok":false,"error":"Kon de netwerkactie niet starten."}));
-    let status = if result["ok"] == true { StatusCode::OK } else { StatusCode::BAD_REQUEST };
-    (status, Json(result)).into_response()
-}
 async fn clock() -> impl axum::response::IntoResponse {
     (
         [(axum::http::header::CACHE_CONTROL, "no-store")],
@@ -540,39 +515,30 @@ async fn action(host: Host, method: String, input: Value, origin: String) -> Res
     .map_err(|e| e.to_string())
     .and_then(|v| v)
 }
-/// Beheer › Systeem: this laptop's network address, version, schema and data folder. The Rust
-/// server cannot pin the address yet, so `elevateMethod` stays null and the address source unknown.
+/// Beheer › Systeem: this laptop's version, schema and data folder, whether it found a network,
+/// and the laptops it can see.
 fn system_info(host: &Host) -> Value {
-    let primary = crate::host::addresses().into_iter().next();
-    let apipa = primary
-        .as_ref()
+    // A 169.254 address means the laptop found no network: no cable, or the switch is off.
+    let apipa = crate::host::addresses()
+        .first()
         .is_some_and(|(_, ip, _)| ip.is_link_local());
     let data = crate::backups::database_path(&host.db.lock().unwrap())
         .ok()
         .and_then(|p| p.parent().map(|d| d.display().to_string()));
     json!({
-        "profile": {
-            "platform": std::env::consts::OS,
-            "primary": primary.map(|(name, ip, _)| json!({"name":name,"address":ip.to_string(),"dhcp":null})),
-            "apipa": apipa,
-            "eventUrl": crate::host::info(host.port)["url"],
-            "elevateMethod": null,
-            "elevateHint": null,
-            "manager": null,
-            "suggestion": null,
-        },
         "appVersion": crate::desktop::version(),
         "schemaVersion": 17,
         "dataPath": data,
+        "apipa": apipa,
         "nearbyLaptops": host.discovery.nearby(),
     })
 }
-/// Beheer › Systeem's laptop tools: network profile and pinning, updates and diagnostics.
+/// Beheer › Systeem's laptop tools: updates and diagnostics.
 /// Changing the laptop itself only works on the laptop, not from a browser on the network.
 async fn desktop_action(method: &str, input: &Value, loopback: bool) -> Option<Result<Value>> {
     use crate::desktop as d;
-    let local = matches!(method, "net.makeStatic" | "net.revertDhcp" | "update.check" | "update.install" | "desktop.openUrl");
-    if !method.starts_with("net.") && !method.starts_with("update.") && !method.starts_with("desktop.") {
+    let local = matches!(method, "update.check" | "update.install" | "desktop.openUrl");
+    if !method.starts_with("update.") && !method.starts_with("desktop.") {
         return None;
     }
     if local && !loopback {
@@ -580,13 +546,7 @@ async fn desktop_action(method: &str, input: &Value, loopback: bool) -> Option<R
     }
     let (method, input) = (method.to_string(), input.clone());
     let run = tokio::task::spawn_blocking(move || -> Result<Value> {
-        let net = |v: Value| if v["ok"] == true { Ok(v) } else { Err(v["error"].as_str().unwrap_or("Mislukt").to_string()) };
-        match method.as_str() {
-            "net.profile" => Ok(d::net_setup::profile()),
-            "net.makeStatic" => net(d::net_setup::make_static(&input)),
-            "net.revertDhcp" => net(d::net_setup::revert_dhcp(&input)),
-            _ => d::control(&method, &input).unwrap_or_else(|| Err("Onbekende actie".into())),
-        }
+        d::control(&method, &input).unwrap_or_else(|| Err("Onbekende actie".into()))
     });
     Some(run.await.unwrap_or_else(|_| Err("Mislukt".into())))
 }
@@ -714,26 +674,6 @@ fn bundled_asset(directory: &str, file: &str) -> axum::response::Response {
             "image/png",
             include_bytes!("../../public/labels/mesacosa.png"),
         ),
-        ("event-network", "Revert-ApolloonDhcp.ps1") => (
-            "application/octet-stream",
-            include_bytes!("../../public/event-network/Revert-ApolloonDhcp.ps1"),
-        ),
-        ("event-network", "Set-ApolloonStaticIp.ps1") => (
-            "application/octet-stream",
-            include_bytes!("../../public/event-network/Set-ApolloonStaticIp.ps1"),
-        ),
-        ("event-network", "Test-ApolloonNetwork.ps1") => (
-            "application/octet-stream",
-            include_bytes!("../../public/event-network/Test-ApolloonNetwork.ps1"),
-        ),
-        ("event-network", "revert-apolloon-dhcp.sh") => (
-            "application/octet-stream",
-            include_bytes!("../../public/event-network/revert-apolloon-dhcp.sh"),
-        ),
-        ("event-network", "set-apolloon-static-ip.sh") => (
-            "application/octet-stream",
-            include_bytes!("../../public/event-network/set-apolloon-static-ip.sh"),
-        ),
         ("wrapped", "story.css") => (
             "text/css; charset=utf-8",
             include_bytes!("../../public/wrapped/wrapped.css"),
@@ -812,8 +752,6 @@ fn api_routes() -> Router<Host> {
     };
     Router::new()
         .route("/api/health", get(health))
-        .route("/api/net/profile", get(net_profile))
-        .route("/api/net/{action}", post(net_action))
         .route("/api/backups/status", get(system))
         .route("/api/recovery", get(recovery_state))
         .route("/api/backups/{name}", get(backup_download))
@@ -858,10 +796,6 @@ pub fn router(host: Host) -> Router {
         .route(
             "/labels/{file}",
             get(|Path(file): Path<String>| async move { bundled_asset("labels", &file) }),
-        )
-        .route(
-            "/event-network/{file}",
-            get(|Path(file): Path<String>| async move { bundled_asset("event-network", &file) }),
         )
         .fallback_service(
             tower_http::services::ServeDir::new(

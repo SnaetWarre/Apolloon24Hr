@@ -1,8 +1,6 @@
 # The inbound firewall rules the linked laptops need: TCP 5173 (app and laptops) and UDP 45737
 # (laptops finding each other), on every network type, because Windows counts an event router
 # without internet as a public network. The Windows installer runs this (build/installer.nsh).
-# The display names match Vast netwerkadres (server/net-setup.ts) and public/event-network/,
-# so those scripts find the same rules and Revert-ApolloonDhcp.ps1 removes them.
 #
 #   check <exe>   exit 0 when nothing needs to change, 1 when 'add' does; works without admin
 #   present       exit 0 when one of the rules exists; works without admin
@@ -39,7 +37,7 @@ switch ($Action) {
     foreach ($rule in $rules) {
       $existing = @(Get-NetFirewallRule -DisplayName $rule.Name -ErrorAction SilentlyContinue)
       if ($existing.Count -eq 0) { exit 1 }
-      # A rule from Vast netwerkadres has no program; one for an older install folder is stale.
+      # A rule left by an older version may have no program; one for an older install folder is stale.
       foreach ($filter in ($existing | Get-NetFirewallApplicationFilter)) {
         if ($filter.Program -notin 'Any', $Program) { exit 1 }
       }

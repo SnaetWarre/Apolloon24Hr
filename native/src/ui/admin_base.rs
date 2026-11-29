@@ -217,13 +217,13 @@ pub(super) fn panel(s: &State) -> El {
 /// [`admin_kit::panel`](super::admin_kit::panel).
 pub(super) fn stack(s: &State, sections: Vec<El>) -> El {
     let line = pal(s.dark).line;
-    let last = sections.len().saturating_sub(1);
     let mut page = col().w_full().min_w(0.0);
+    // The last section keeps its 28 below too, so its buttons never sit on the window's edge.
     for (i, mut section) in sections.into_iter().enumerate() {
         if i > 0 {
             section = section.pt(28.0).border_sides([1.0, 0.0, 0.0, 0.0], line);
         }
-        page = page.child(if i < last { section.pb(28.0) } else { section });
+        page = page.child(section.pb(28.0));
     }
     page
 }
