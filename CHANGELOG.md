@@ -4,6 +4,12 @@ All notable changes to Apolloon Telsysteem will be documented in this file.
 
 ## [Unreleased]
 
+## [6.3.0]
+
+- Timing toont een bevestigde ronde meteen, en de klokken op Timing, Wachtrij en Beheer lopen door zonder het hele scherm opnieuw te tekenen.
+- Een scherm waar niets verandert, doet bijna niets meer: het Buitenscherm en andere publieksschermen verbruiken minder stroom, en Wachtrij en Tactiek vragen minder vaak gegevens op bij de laptop.
+- Een loper slepen op Wachtrij en over de lopers in Beheer bewegen gaat vlotter op grote wedstrijden. Beheer › Rondes houdt zijn overzicht tot er een ronde verandert.
+- Een rustiger uiterlijk: lijsten staan rechtstreeks op de pagina in plaats van in kaders, elk scherm heeft hoogstens één kaart, en knoppen hebben op elk scherm dezelfde maten. Labels tonen Verwijder pas als je erover beweegt en vragen in het rood om bevestiging.
 - Beheer › Systeem & herstel heeft geen paneel meer om het netwerkadres van een laptop vast te zetten: geef elke laptop een vast adres in de router. Heb je een laptop met een eerdere versie vastgezet, zet zijn netwerkkaart dan zelf terug op automatisch (DHCP) in de netwerkinstellingen van het besturingssysteem. De links naar de publieksschermen staan onder Schermen, backups maken en terugzetten staan samen onder Backups, en Database status is weg: de aantallen staan op Lopers, Labels en Wachtrij.
 
 ## [6.2.0]
