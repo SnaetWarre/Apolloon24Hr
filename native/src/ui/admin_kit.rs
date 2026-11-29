@@ -8,7 +8,6 @@ use std::{cell::RefCell, collections::HashMap};
 pub(super) struct Pal {
     pub brand: Color,
     pub brand_hover: Color,
-    pub brand_ink: Color,
     pub on_brand: Color,
     pub stop_ink: Color,
     pub surface: Color,
@@ -22,7 +21,6 @@ pub(super) fn pal(dark: bool) -> Pal {
     Pal {
         brand: tok::brand(dark).fill,
         brand_hover: tok::brand(dark).hover,
-        brand_ink: tok::brand(dark).ink,
         on_brand: tok::brand(dark).on,
         stop_ink: tok::stop_ink(dark),
         surface: th.card,
@@ -336,13 +334,17 @@ pub(super) fn notice_text(s: &State, tone: Tone, value: &str) -> El {
 /// `.backup-metrics`: facts in columns, each under a line, the name small in ink-3.
 pub(super) fn metrics(s: &State, facts: Vec<(String, El)>, widths: &[Option<f32>]) -> El {
     let p = pal(s.dark);
-    let mut r = row().w_full().gap(20.0).items_start();
+    // One hairline over the whole row, not one per fact with gaps between.
+    let mut r = row()
+        .w_full()
+        .gap(20.0)
+        .items_start()
+        .border_sides([1.0, 0.0, 0.0, 0.0], p.line);
     for (i, (name, value)) in facts.into_iter().enumerate() {
         let cell = col()
             .gap(2.0)
             .py(10.0)
             .min_w(0.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], p.line)
             .child(text(name).font(ts(12.5, 400.0).lh(18.75)).color(p.t.ink3))
             .child(value);
         r = r.child(match widths.get(i).copied().flatten() {
