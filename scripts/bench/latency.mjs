@@ -132,7 +132,7 @@ export function nativeFrameMetrics(events, writes) {
       (e) =>
         e.stage === 'window_key' &&
         !e.repeat &&
-        (e.key === 'Space' || e.key === 'Enter') &&
+        (e.key == null || e.key === 'Space' || e.key === 'Enter') &&
         e.us >= injected &&
         e.us <= key
     )?.us;

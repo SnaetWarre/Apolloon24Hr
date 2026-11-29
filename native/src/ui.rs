@@ -1335,24 +1335,23 @@ fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
     false
 }
-fn traced_key(event: &KeyEvent) -> Option<&'static str> {
-    match &event.key {
-        Key::Enter => Some("Enter"),
-        Key::Text(v) if v == " " => Some("Space"),
-        _ => None,
-    }
+/// Keyboard input is handled on receipt; only `APOLLOON_IMMEDIATE_INPUT=0` waits for the next frame.
+#[cfg(not(target_arch = "wasm32"))]
+fn keyboard_dispatch(value: Option<&str>) -> rune::KeyboardDispatch {
+    if value == Some("0") { rune::KeyboardDispatch::Batched } else { rune::KeyboardDispatch::Immediate }
 }
-fn trace_window_key(event: &KeyEvent, repeat: bool, control_focused: bool) {
-    if let Some(key) = traced_key(event) {
-        crate::latency::window_key(key, repeat, control_focused);
-    }
+/// A confirmed save draws without waiting for display pacing; only `APOLLOON_ACK_DRAW=0` keeps it paced.
+#[cfg(not(target_arch = "wasm32"))]
+fn ack_draw_enabled(value: Option<&str>) -> bool { value != Some("0") }
+/// The urgent wake for new authoritative state, only with exactly `APOLLOON_URGENT_STATE_FRAME=1`.
+#[cfg(not(target_arch = "wasm32"))]
+fn urgent_state_waker(handle: &rune::AppHandle<State>) -> Option<rune::Waker> {
+    if std::env::var("APOLLOON_URGENT_STATE_FRAME").as_deref() != Ok("1") { return None; }
+    let handle = handle.clone();
+    Some(std::sync::Arc::new(move || handle.wake_urgent()))
 }
 pub fn run() {
     crate::latency::init();
-    if crate::latency::enabled() {
-        rune::marks::on_window_key(trace_window_key);
-        rune::marks::on_window_focus(crate::latency::window_focus);
-    }
     let spec = AppSpec {
         fonts: &[
             include_bytes!("../assets/geist-latin-wght-normal.ttf"),
@@ -1367,19 +1366,24 @@ pub fn run() {
     #[cfg(not(target_arch = "wasm32"))]
     crate::desktop::chrome::run(spec, |app| {
         let handle = app.handle();
-        let urgent = handle.urgent_state_waker();
-        let app = app.init(move || {
+        let urgent = urgent_state_waker(&handle);
+        let ack_urgent = ack_draw_enabled(std::env::var("APOLLOON_ACK_DRAW").ok().as_deref());
+        let app = app.keyboard_dispatch(keyboard_dispatch(std::env::var("APOLLOON_IMMEDIATE_INPUT").ok().as_deref())).init(move || {
             let mut s = init();
             s.urgent_state_wake = urgent;
             s.transport_wake.lock().unwrap().ack = Some(std::sync::Arc::new(move |lap| {
-                handle.ack_draw(move |stage| crate::latency::emit(stage, "native-ack", Some(&lap)));
+                crate::latency::ack_draw_enqueue(&lap);
+                if ack_urgent { handle.wake_urgent() } else { handle.wake() }
             }));
             s
         });
         if crate::latency::enabled() {
             app.on_frame_drawn(|rt| crate::latency::snapshot("frame", &rt.state.snapshot))
-                .on_frame_stage(crate::latency::frame_stage)
+                .on_frame_stage(crate::latency::frame_stage_event)
+                .on_window_key(|key| crate::latency::window_key(key.pressed(), key.repeat(), key.has_focus()))
+                .on_window_focus(|focus| crate::latency::window_focus(focus.focused()))
                 .on_frame_encoded(|frame| {
+                    crate::latency::frame_encoded(frame);
                     if frame.outcome() == rune::FrameOutcome::Drawn { crate::latency::emit("cadence", "native", None); }
                 })
         } else { app }
@@ -2153,10 +2157,10 @@ mod tests {
         assert!((at.elapsed().as_millis() as i64 - since_press).abs() < 100, "The next lap counts from the press");
     }
     #[test]
-    fn window_key_trace_covers_the_timing_keys_only() {
-        assert_eq!(traced_key(&rune::Key::Text(" ".into()).into()), Some("Space"));
-        assert_eq!(traced_key(&rune::Key::Enter.into()), Some("Enter"));
-        assert_eq!(traced_key(&rune::Key::Text("a".into()).into()), None);
+    fn native_latency_switches_keep_their_opt_outs() {
+        assert_eq!(keyboard_dispatch(None), rune::KeyboardDispatch::Immediate);
+        assert_eq!(keyboard_dispatch(Some("0")), rune::KeyboardDispatch::Batched);
+        assert!(ack_draw_enabled(None) && ack_draw_enabled(Some("1")) && !ack_draw_enabled(Some("0")));
     }
     #[test]
     fn space_after_clicking_a_control_still_clocks_the_handoff() {

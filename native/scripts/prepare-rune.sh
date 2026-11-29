@@ -9,7 +9,11 @@ source_dir="$root_dir/.rune"
 # Rune used to live in native/.rune; drop that copy so it does not show up as untracked.
 rm -rf "$native_dir/.rune"
 revision=$(<"$patch_dir/revision")
-patch_hash=$(git hash-object "$patch_dir/apolloon.patch")
+patch_file="$patch_dir/apolloon.patch"
+patch_hash=none
+if [[ -f "$patch_file" ]]; then
+  patch_hash=$(git hash-object "$patch_file")
+fi
 stamp="$revision $patch_hash"
 
 if [[ -f "$source_dir/.apolloon-revision" && $(<"$source_dir/.apolloon-revision") == "$stamp" ]]; then
@@ -44,9 +48,11 @@ curl --fail --location --silent --show-error --retry 3 \
 tar -xmzf "$scratch/upstream.tar.gz" --strip-components=1 -C "$scratch/.rune"
 
 # Apply inside the staged checkout, independently of the containing Apolloon repository.
-git -C "$scratch/.rune" init -q
-git -C "$scratch/.rune" -c apply.whitespace=nowarn apply "$patch_dir/apolloon.patch"
-rm -rf "$scratch/.rune/.git"
+if [[ -f "$patch_file" ]]; then
+  git -C "$scratch/.rune" init -q
+  git -C "$scratch/.rune" -c apply.whitespace=nowarn apply "$patch_file"
+  rm -rf "$scratch/.rune/.git"
+fi
 printf '%s\n' "$stamp" > "$scratch/.rune/.apolloon-revision"
 
 # Serialize publication. Downloads and patch failures leave the current source intact.

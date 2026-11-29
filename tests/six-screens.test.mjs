@@ -46,6 +46,19 @@ test('native input metrics split injection, winit receipt and app dispatch in bo
   ]);
 });
 
+test('native input metrics accept keyless winit receipts from Rune window-key hooks', () => {
+  const event = (stage, us, fields = {}) => ({ stage, us, source: 'native', ...fields });
+  const events = [
+    event('window_key', 1005, { repeat: false }),
+    event('window_key', 1010, { repeat: true }),
+    event('key', 1020, { id: 'handoff' }),
+    event('local_commit', 1030, { source: 'server', id: 'handoff', lapId: 'lap' }),
+  ];
+  assert.deepEqual(nativeFrameMetrics(events, [{ lapId: 'lap', sentAt: 1 }]), [
+    { lapId: 'lap', injectionReceiptUs: 5, receiptKeyUs: 15 },
+  ]);
+});
+
 test('native frame stages separate prior presentation, apply and redraw work', () => {
   const event = (stage, us, lapId) => ({ stage, us, lapId, source: 'native' });
   const events = [

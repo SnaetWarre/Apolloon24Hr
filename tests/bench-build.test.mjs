@@ -92,9 +92,18 @@ test('a failed build leaves no stamp, even if the old inputs are restored', asyn
   assert.equal(f.logs.at(-1), 'bench build: rebuild (missing build stamp)');
 });
 
+test('a missing Rune patch builds unpatched Rune and rebuilds once', async (t) => {
+  const f = await fixture(t);
+  await ensureBenchmarkBuild(f.build, f.options);
+  await rm(path.join(f.root, inputs[0]));
+  await ensureBenchmarkBuild(f.build, f.options);
+  assert.equal(f.builds(), 2);
+  assert.equal(f.logs.at(-1), 'bench build: rebuild (Rune build inputs changed)');
+});
+
 test('missing required Rune input fails rather than reusing old artifacts', async (t) => {
   const f = await fixture(t);
-  await rm(path.join(f.root, inputs[0]));
+  await rm(path.join(f.root, inputs[1]));
   await assert.rejects(ensureBenchmarkBuild(f.build, f.options), { code: 'ENOENT' });
   assert.equal(f.builds(), 0);
 });
