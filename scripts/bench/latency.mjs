@@ -128,14 +128,15 @@ export function nativeFrameMetrics(events, writes) {
     const input = { lapId: w.lapId };
     const injected = w.sentAt * 1000;
     const key = first('key', w.lapId, injected);
-    const receipt = native.findLast(
+    const receipts = native.filter(
       (e) =>
         e.stage === 'window_key' &&
         !e.repeat &&
         (e.key == null || e.key === 'Space' || e.key === 'Enter') &&
         e.us >= injected &&
         e.us <= key
-    )?.us;
+    );
+    const receipt = receipts.length === 1 ? receipts[0].us : undefined;
     if ([injected, receipt, key].every(Number.isFinite)) {
       input.injectionReceiptUs = receipt - injected;
       input.receiptKeyUs = key - receipt;

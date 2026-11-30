@@ -57,6 +57,9 @@ test('native input metrics accept keyless winit receipts from Rune window-key ho
   assert.deepEqual(nativeFrameMetrics(events, [{ lapId: 'lap', sentAt: 1 }]), [
     { lapId: 'lap', injectionReceiptUs: 5, receiptKeyUs: 15 },
   ]);
+  // Two anonymous presses before dispatch make this sample ambiguous.
+  events.push(event('window_key', 1018, { repeat: false }));
+  assert.deepEqual(nativeFrameMetrics(events, [{ lapId: 'lap', sentAt: 1 }]), [{ lapId: 'lap' }]);
 });
 
 test('native frame stages separate prior presentation, apply and redraw work', () => {

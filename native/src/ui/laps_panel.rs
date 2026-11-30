@@ -455,18 +455,6 @@ pub(super) fn delete_detail(st: &State, lap_id: &Value) -> String {
 fn cell_font() -> rune::TextStyle {
     admin_kit::ts(13.0, 400.0).lh(19.5)
 }
-/// The time cell is the row's button, drawn as plain text.
-fn open_button(key: String, title: String, dark: bool, f: impl Fn(&mut State) + 'static) -> El {
-    row()
-        .key(key)
-        .role("button")
-        .label(title.clone())
-        .focusable(true)
-        .press_on_return()
-        .center_y()
-        .on_press(f)
-        .child(text(title).font(cell_font()).color(tok::theme(dark).text))
-}
 fn small_button(
     key: String,
     title: impl Into<String>,
@@ -532,36 +520,32 @@ pub(super) fn panel(st: &State) -> El {
             Some(off) => off_usual_text(*off),
             None => flag_text(r.reviewed.flags.get(&id).copied(), r.reviewed.median),
         };
+        let mut label = lap_text(lap);
+        if !flag.is_empty() {
+            label.push_str(", ");
+            label.push_str(&flag);
+        }
         let open_id = id.clone();
         let cell = |el: El, w: f32| el.px(10.0).w(w).min_w(0.0);
         let mut line = row()
             .key(format!("lap-row-{id}"))
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .press_on_return()
+            .checked(is_selected)
+            .on_press(move |st: &mut State| {
+                let r = Review::new(st);
+                let press = r.lap(&open_id).and_then(|l| press_lap_for(st, &r, l));
+                drop(r);
+                choose_press(st, open_id.clone(), press);
+            })
             .w_full()
             .gap(0.0)
             .py(7.0)
             .center_y()
             .border_sides([0.0, 0.0, 1.0, 0.0], t.card_border)
-            .child(
-                open_button(
-                    format!("lap-open-{id}"),
-                    moment(n(lap, "finishedAt")),
-                    st.dark,
-                    move |st| {
-                        let r = Review::new(st);
-                        let press = r.lap(&open_id).and_then(|l| press_lap_for(st, &r, l));
-                        drop(r);
-                        choose_press(st, open_id.clone(), press);
-                    },
-                )
-                .checked(is_selected)
-                .w(131.0)
-                .px(10.0)
-                .py(0.0)
-                .h(19.5)
-                .radius(0.0)
-                .border(0.0, t.card)
-                .fill(rune::Color::TRANSPARENT),
-            )
+            .child(cell(text(moment(n(lap, "finishedAt"))).font(cell_font()).color(t.text), 131.0))
             .child(cell(
                 row()
                     .gap(8.0)
