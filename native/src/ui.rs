@@ -1845,7 +1845,7 @@ mod tests {
         update(&mut rt, |s| !s.busy && s.notice.starts_with("Wissel van #1 Mitras naar #2 Wout 4 s vroeger"));
         assert_eq!((duration("lap-4"), duration("lap-5")), (80_000, 70_000));
         // Nudging is bounded: the newest lap's press has no lap after it and nobody running, so no press is offered.
-        click(&mut rt, "lap-open-lap-7");
+        click(&mut rt, "lap-row-lap-7");
         assert!(rt.find("press-move").is_some(), "the press before the newest lap can still move");
         // Move the newest lap to Zoë through the picker, searching without accents.
         click(&mut rt, "lap-fix-move");
@@ -1857,13 +1857,13 @@ mod tests {
         let owner = |id: &str| db.lock().unwrap().rows("SELECT runner_id AS r FROM laps WHERE id=?", &[json!(id)]).unwrap()[0]["r"].clone();
         assert_eq!(owner("lap-7"), json!(ids[2]));
         // Split the oldest lap: the same runner starts selected.
-        click(&mut rt, "lap-open-lap-0");
+        click(&mut rt, "lap-row-lap-0");
         click(&mut rt, "lap-fix-split");
         click(&mut rt, "lap-picker-apply");
         update(&mut rt, |s| !s.busy && laps(s).len() == 9);
         assert_eq!(duration("lap-0"), 40_000);
         // Delete asks first; cancelling keeps the lap.
-        click(&mut rt, "lap-open-lap-6");
+        click(&mut rt, "lap-row-lap-6");
         click(&mut rt, "lap-fix-delete");
         assert_eq!(rt.state.confirm.as_ref().map(|c| c.method.as_str()), Some("laps.delete"));
         click(&mut rt, "cancel");
