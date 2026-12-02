@@ -304,6 +304,7 @@ fn open_app() {
         .and_then(|()| supervisor.wait_for_server(&url, port, std::time::Duration::from_secs(20)));
     match result {
         Ok(()) => {
+            crate::latency::startup_mark("health_ok");
             race_guard::watch(url, |active| {
                 supervisor::desktop_log(if active {
                     "Race running: keeping the screen awake"

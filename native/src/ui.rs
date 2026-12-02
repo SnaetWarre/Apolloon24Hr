@@ -491,6 +491,7 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         }
         if !update.partial {
             let connected = !update.snapshot.is_null();
+            if connected && !s.connected { crate::latency::startup_mark("state_connected"); }
             changed |= s.connected != connected;
             s.connected = connected;
         }
@@ -1378,7 +1379,14 @@ pub fn run() {
             s
         });
         if crate::latency::enabled() {
-            app.on_frame_drawn(|rt| crate::latency::snapshot("frame", &rt.state.snapshot))
+            app.on_frame_drawn(|rt| {
+                use std::sync::atomic::{AtomicU8, Ordering};
+                static SEEN: AtomicU8 = AtomicU8::new(0);
+                let ready = crate::desktop::with(|d| d.phase == crate::desktop::Phase::Ready).unwrap_or(true);
+                let level = 1 + u8::from(ready) + u8::from(ready && rt.state.connected);
+                if SEEN.fetch_max(level, Ordering::Relaxed) < level { crate::latency::startup_mark(["", "frame_first", "frame_ready", "frame_content"][level as usize]); }
+                crate::latency::snapshot("frame", &rt.state.snapshot)
+            })
                 .on_frame_stage(crate::latency::frame_stage_event)
                 .on_window_key(|key| crate::latency::window_key(key.pressed(), key.repeat(), key.has_focus()))
                 .on_window_focus(|focus| crate::latency::window_focus(focus.focused()))
@@ -3410,7 +3418,7 @@ fn start_transport(url: String, commands: Receiver<Command>, updates: Updates, _
             let connected = !update.snapshot.is_null();
             ever_connected |= connected || opened.elapsed() > FIRST_STATE_PATIENCE;
             // Until the local server first answers, ask again right away: the first screen waits on it.
-            let wait = if ever_connected { poll_delay(&update.snapshot, after.as_deref(), started.elapsed()) } else { FIRST_STATE_RETRY };
+            let wait = if ever_connected { poll_delay(&update.snapshot, after.as_deref(), started.elapsed()) } else if crate::latency::probe_slow() { POLL_EVERY } else { FIRST_STATE_RETRY };
             after = update.snapshot["changeToken"].as_str().map(str::to_owned);
             if connected && started >= next_clock_sync {
                 let mut samples = Vec::new();

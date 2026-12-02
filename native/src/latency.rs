@@ -28,6 +28,17 @@ fn thread_cpu_us() -> Option<f64> {
 #[cfg(not(target_arch = "wasm32"))]
 static WRITER: std::sync::OnceLock<std::sync::mpsc::SyncSender<Value>> = std::sync::OnceLock::new();
 
+pub fn startup_mark(stage: &str) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if std::env::var_os("APOLLOON_STARTUP_TRACE").is_some() {
+        eprintln!("APOLLOON_STARTUP {stage} {} pid={}", realtime_us() as u64, std::process::id());
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = stage;
+}
+pub fn probe_slow() -> bool {
+    std::env::var_os("APOLLOON_PROBE_SLOW").is_some()
+}
 pub fn init() {
     #[cfg(not(target_arch = "wasm32"))]
     if std::env::var("APOLLOON_LATENCY_TRACE").as_deref() == Ok("1") {

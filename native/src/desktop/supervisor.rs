@@ -255,7 +255,7 @@ impl Supervisor {
             {
                 return Ok(());
             }
-            std::thread::sleep(HEALTH_RETRY);
+            std::thread::sleep(if crate::latency::probe_slow() { Duration::from_millis(200) } else { HEALTH_RETRY });
         }
         Err(StartupFailure::ServerTimeout {
             seconds: timeout.as_secs(),

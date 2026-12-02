@@ -1,0 +1,42 @@
+name: Startup probe (temporary)
+on:
+  push:
+    branches: [perf/startup-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            binary: apolloon-native
+          - os: windows-latest
+            binary: apolloon-native.exe
+    steps:
+      - name: Stop Windows Defender scanning the build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+          key: rune-${{ hashFiles('native/patches/rune/revision', 'native/patches/rune/apolloon.patch') }}
+          save-if: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: .rune
+          key: rune-package-${{ runner.os }}-${{ hashFiles('native/patches/rune/revision', 'native/patches/rune/apolloon.patch') }}
+      - name: Build the desktop app
+        shell: bash
+        run: |
+          bash native/scripts/prepare-rune.sh
+          cargo build --release --locked --manifest-path native/Cargo.toml --bin apolloon-native
+      - name: Probe startup (base = 200 ms retries, head = this PR)
+        shell: bash
+        run: python native/scripts/startup-probe.py "native/target/release/${{ matrix.binary }}" 5

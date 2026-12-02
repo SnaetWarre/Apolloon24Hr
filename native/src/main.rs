@@ -45,6 +45,7 @@ fn port() -> db::Result<u16> {
         .map_err(|_| "PORT moet een geldig poortnummer zijn".into())
 }
 fn app() -> db::Result<()> {
+    latency::startup_mark("main");
     latency::init();
     let server_only = std::env::args().any(|s| s == "--server");
     if server_only {
@@ -52,7 +53,9 @@ fn app() -> db::Result<()> {
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         tune_server_allocator();
         desktop::supervisor::follow_lifeline();
-        return server::serve(database()?, port()?);
+        let db = database()?;
+        latency::startup_mark("server_db_open");
+        return server::serve(db, port()?);
     }
     #[cfg(feature = "desktop")]
     {
