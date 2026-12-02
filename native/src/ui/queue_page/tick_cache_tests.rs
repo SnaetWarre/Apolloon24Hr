@@ -131,3 +131,50 @@ fn the_card_in_hand_follows_the_pointer_without_a_rebuild() {
     assert!(rt.live_only_warnings().is_empty(), "{:?}", rt.live_only_warnings());
     assert!((last.0 - first.0 - 5.0).abs() < 0.5 && (last.1 - first.1 - 5.0).abs() < 0.5, "{first:?} -> {last:?}");
 }
+
+#[test]
+fn a_runner_drags_from_the_name_as_well_as_the_handle() {
+    let mut s = state();
+    s.fixture = true;
+    let mut rt = runtime(s, crate::ui::view);
+    for _ in 0..3 { rt.frame(1.0 / 60.0); }
+    let (x, y) = rt.find("queue-identity-a").expect("name");
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_move(x + 1.0, y + 12.0);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("queue-drag-card").is_some(), "dragging the name picks the runner up");
+    rt.pointer_up(x + 1.0, y + 12.0);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("queue-drag-card").is_none());
+}
+
+#[test]
+fn a_press_that_moves_too_far_for_a_click_picks_the_runner_up() {
+    let mut s = state();
+    s.fixture = true;
+    let mut rt = runtime(s, crate::ui::view);
+    for _ in 0..3 { rt.frame(1.0 / 60.0); }
+    let (x, y) = rt.find("queue-identity-a").expect("name");
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_move(x + 3.0, y + 3.0);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("queue-drag-card").is_none(), "a press inside the click slop stays a click");
+    rt.pointer_move(x + 5.0, y);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("queue-drag-card").is_some(), "a press past the click slop is a drag");
+    rt.pointer_up(x + 5.0, y);
+    rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn runner_rows_span_their_whole_lane() {
+    let mut rt = runtime(state(), full);
+    for _ in 0..3 { rt.frame(1.0); }
+    let rect = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).expect(key);
+    for (row, rows) in [("queue-row-a", "lane-rows-waiting"), ("queue-row-b", "lane-rows-warming_up")] {
+        let (row, rows) = (rect(row), rect(rows));
+        assert!((row[0] - rows[0]).abs() < 0.5 && (row[2] - rows[2]).abs() < 0.5, "{row:?} inside {rows:?}");
+    }
+}
