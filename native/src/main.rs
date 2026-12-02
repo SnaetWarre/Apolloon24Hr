@@ -38,7 +38,15 @@ fn database() -> db::Result<Arc<Mutex<db::Db>>> {
         .unwrap_or_else(|| desktop::paths().db);
     startup::open(&path).map(|db| Arc::new(Mutex::new(db)))
 }
+/// The port the desktop chose for its server; set once, so no thread writes the environment.
+static WINDOW_PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+fn set_window_port(port: u16) {
+    let _ = WINDOW_PORT.set(port);
+}
 fn port() -> db::Result<u16> {
+    if let Some(port) = WINDOW_PORT.get() {
+        return Ok(*port);
+    }
     std::env::var("PORT")
         .unwrap_or_else(|_| "5174".into())
         .parse()

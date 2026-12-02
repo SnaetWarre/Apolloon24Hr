@@ -227,8 +227,8 @@ pub fn boot() -> bool {
         std::env::current_dir().unwrap_or_default().join(web)
     };
     env.insert("APOLLOON_WEB_DIR".into(), web.display().to_string());
-    // The window's own requests go to this port too (ui.rs reads PORT).
-    unsafe { std::env::set_var("PORT", address.port.to_string()) };
+    // The window's own requests go to this port too.
+    crate::set_window_port(address.port);
     let note = paths.data.join("update-install.json");
     let last_install = std::fs::read_to_string(&note).ok().and_then(|text| {
         let _ = std::fs::remove_file(&note);
