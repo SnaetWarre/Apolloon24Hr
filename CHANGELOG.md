@@ -4,6 +4,11 @@ All notable changes to Apolloon Telsysteem will be documented in this file.
 
 ## [Unreleased]
 
+## [6.3.1]
+
+- De desktop-app opent sneller op het wedstrijdscherm: op Windows staat het venster er na ongeveer een derde seconde, en op macOS tekent de app zijn eerste beeld sneller.
+- Op Beheer › Rondes open je een ronde door eender waar op de rij te klikken.
+
 ## [6.3.0]
 
 - Timing toont een bevestigde ronde meteen, en de klokken op Timing, Wachtrij en Beheer lopen door zonder het hele scherm opnieuw te tekenen.
