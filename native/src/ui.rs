@@ -1138,9 +1138,18 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
         return public_screens::view(s);
     }
     #[cfg(not(target_arch = "wasm32"))]
-    _cx.zoom(s.public_screens.settings.operator_zoom());
+    let zoom = s.public_screens.settings.operator_zoom();
+    #[cfg(target_arch = "wasm32")]
+    let zoom = 1.0;
+    #[cfg(not(target_arch = "wasm32"))]
+    _cx.zoom(zoom);
     let t = tok::theme(s.dark);
-    let nav = shell::sidebar(s, cfg!(target_os = "macos") && _cx.titlebar_inset() > 0.0);
+    let traffic_lights_inset = if cfg!(target_os = "macos") {
+        _cx.titlebar_inset()
+    } else {
+        0.0
+    };
+    let nav = shell::sidebar(s, traffic_lights_inset, zoom);
     let body = match s.page {
         0 => overview(s),
         1 => queue_page::page(s),
