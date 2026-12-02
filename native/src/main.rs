@@ -38,7 +38,15 @@ fn database() -> db::Result<Arc<Mutex<db::Db>>> {
         .unwrap_or_else(|| desktop::paths().db);
     startup::open(&path).map(|db| Arc::new(Mutex::new(db)))
 }
+/// The port the desktop chose for its server; set once, so no thread writes the environment.
+static WINDOW_PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+fn set_window_port(port: u16) {
+    let _ = WINDOW_PORT.set(port);
+}
 fn port() -> db::Result<u16> {
+    if let Some(port) = WINDOW_PORT.get() {
+        return Ok(*port);
+    }
     std::env::var("PORT")
         .unwrap_or_else(|_| "5174".into())
         .parse()
@@ -64,6 +72,10 @@ fn app() -> db::Result<()> {
         });
         // In-process server only when asked (APOLLOON_NATIVE_INPROCESS=1); otherwise the desktop
         // app supervises it as a child process (desktop/supervisor.rs), as Electron does.
+        if !headless {
+            // On macOS the GPU device and pipeline start on a thread while the server launches.
+            rune::prewarm_gpu();
+        }
         let inprocess = std::env::var_os("APOLLOON_NATIVE_INPROCESS").is_some();
         let _server = if std::env::var_os("APOLLOON_NATIVE_URL").is_none() && !headless && inprocess {
             Some(server::start(database()?, port()?)?)
