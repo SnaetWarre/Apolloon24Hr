@@ -264,8 +264,36 @@ const GROUPS: [(Option<&str>, &[usize]); 5] = [
     (Some("Systeem"), &[8]),
 ];
 
-/// `traffic_lights`: macOS draws its window buttons over the sidebar's top edge.
-pub(super) fn sidebar(s: &State, traffic_lights: bool) -> El {
+const SIDEBAR_EXPANDED_W: f32 = 224.0;
+const SIDEBAR_COLLAPSED_W: f32 = 60.0;
+/// Leading margin of macOS's close button in window points (`Titlebar::mac_chrome`).
+const MAC_TRAFFIC_LIGHTS_X: f32 = 16.0;
+
+/// Collapsed sidebar width in view points. When macOS draws its traffic lights over the sidebar
+/// (`traffic_lights_inset > 0.0`), mirror their leading margin on the trailing edge so the zoom
+/// button stays clear of the content panel and the icon column centers under the middle button.
+pub(super) fn collapsed_sidebar_width(traffic_lights_inset: f32, zoom: f32) -> f32 {
+    if traffic_lights_inset > 0.0 {
+        let margin = MAC_TRAFFIC_LIGHTS_X / zoom.max(0.5);
+        (traffic_lights_inset + margin).max(SIDEBAR_COLLAPSED_W)
+    } else {
+        SIDEBAR_COLLAPSED_W
+    }
+}
+
+/// Top padding for the sidebar in view points, keeping the top control clear of macOS's traffic
+/// lights at any operator zoom.
+pub(super) fn sidebar_top_padding(traffic_lights_inset: f32, zoom: f32) -> f32 {
+    if traffic_lights_inset > 0.0 {
+        (44.0 / zoom.max(0.5)).max(44.0)
+    } else {
+        18.0
+    }
+}
+
+/// `traffic_lights_inset`: trailing edge of macOS's window buttons in view points, or 0 when
+/// no traffic lights sit over the sidebar (full screen or other platforms).
+pub(super) fn sidebar(s: &State, traffic_lights_inset: f32, zoom: f32) -> El {
     let c = tok::tones(s.dark);
     let collapsed = s.collapsed;
     let toggle_label = if collapsed {
@@ -338,9 +366,13 @@ pub(super) fn sidebar(s: &State, traffic_lights: bool) -> El {
         nav = nav.child(group);
     }
     let mut side = col()
-        .w(if collapsed { 60.0 } else { 224.0 })
+        .w(if collapsed {
+            collapsed_sidebar_width(traffic_lights_inset, zoom)
+        } else {
+            SIDEBAR_EXPANDED_W
+        })
         .h_full()
-        .pt(if traffic_lights { 44.0 } else { 18.0 })
+        .pt(sidebar_top_padding(traffic_lights_inset, zoom))
         .pb(14.0)
         .px(if collapsed { 8.0 } else { 12.0 })
         .gap(18.0)
@@ -758,4 +790,84 @@ pub(super) fn header(s: &State) -> El {
 /// LiveDuration format="seconds": m:ss, or h:mm:ss past an hour.
 pub(super) fn elapsed_seconds(ms: i64) -> String {
     duration(ms)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collapsed_sidebar_frames_macos_traffic_lights_symmetrically() {
+        assert_eq!(collapsed_sidebar_width(0.0, 1.0), 60.0);
+        // macOS 26 (close at 16, zoom ends at 76): 16 + 60 + 16 = 92 (center at 46).
+        assert_eq!(collapsed_sidebar_width(76.0, 1.0), 92.0);
+        // macOS 15 (close at 16, zoom ends at 68): 16 + 52 + 16 = 84 (center at 42).
+        assert_eq!(collapsed_sidebar_width(68.0, 1.0), 84.0);
+        // Operator zoom 125%: 76/1.25 + 16/1.25 = 73.6 view pt (= 92 window pt).
+        assert!((collapsed_sidebar_width(76.0 / 1.25, 1.25) - 73.6).abs() < 1e-4);
+        // Operator zoom 160%: 92/1.6 = 57.5, clamped to minimum 60 view pt.
+        assert_eq!(collapsed_sidebar_width(76.0 / 1.6, 1.6), 60.0);
+        // Operator zoom 80%: 76/0.8 + 16/0.8 = 115 view pt (= 92 window pt).
+        assert!((collapsed_sidebar_width(76.0 / 0.8, 0.8) - 115.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn sidebar_top_padding_clears_traffic_lights_across_zoom() {
+        assert_eq!(sidebar_top_padding(0.0, 1.0), 18.0);
+        assert_eq!(sidebar_top_padding(76.0, 1.0), 44.0);
+        assert_eq!(sidebar_top_padding(76.0 / 1.25, 1.25), 44.0);
+        assert!((sidebar_top_padding(76.0 / 0.8, 0.8) - 55.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn collapsed_sidebar_layout_clears_traffic_lights_and_centers_icons() {
+        fn shell_view(s: &State, cx: &mut Cx<State>) -> El {
+            row()
+                .w_full()
+                .h_full()
+                .child(sidebar(s, cx.titlebar_inset(), 1.0))
+                .child(col().key("content-panel").grow(1.0).h_full())
+        }
+
+        let mut s = init_with_url(String::new());
+        s.collapsed = true;
+        let viewport_w = 1366.0;
+        let mut rt = rune::Runtime::new(
+            s,
+            shell_view,
+            (viewport_w, 768.0),
+            rune::Env { system_dark: true, scale: 1.0 },
+        );
+        let inset = 76.0;
+        rt.set_titlebar_inset(inset);
+        rt.frame(0.0);
+
+        let (panel_cx, _) = rt.find("content-panel").expect("content-panel center");
+        let panel_left = 2.0 * panel_cx - viewport_w;
+        assert!(
+            (panel_left - 92.0).abs() < 0.5,
+            "content panel starts at 92.0 (16pt clear of zoom button at 76.0), got {panel_left}"
+        );
+
+        let lights_center = (MAC_TRAFFIC_LIGHTS_X + inset) / 2.0;
+        for key in ["collapse", "nav-0", "nav-1"] {
+            let (center_x, _) = rt.find(key).expect("sidebar control center");
+            assert!(
+                (center_x - lights_center).abs() < 0.5,
+                "{key} center x={center_x} should align with traffic lights center {lights_center}"
+            );
+        }
+
+        // Full screen / no traffic lights: returns to the 60pt collapsed rail.
+        rt.set_titlebar_inset(0.0);
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        let (panel_cx, _) = rt.find("content-panel").expect("content-panel center");
+        let panel_left = 2.0 * panel_cx - viewport_w;
+        assert!(
+            (panel_left - 60.0).abs() < 0.5,
+            "without traffic lights content panel starts at 60.0, got {panel_left}"
+        );
+    }
 }
