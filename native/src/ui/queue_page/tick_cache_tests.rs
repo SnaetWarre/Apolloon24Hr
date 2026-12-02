@@ -150,6 +150,22 @@ fn a_runner_drags_from_the_name_as_well_as_the_handle() {
 }
 
 #[test]
+fn a_press_that_moves_too_far_for_a_click_picks_the_runner_up() {
+    let mut s = state();
+    s.fixture = true;
+    let mut rt = runtime(s, crate::ui::view);
+    for _ in 0..3 { rt.frame(1.0 / 60.0); }
+    let (x, y) = rt.find("queue-identity-a").expect("name");
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_move(x + 5.0, y);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("queue-drag-card").is_some(), "a press past the click slop is a drag");
+    rt.pointer_up(x + 5.0, y);
+    rt.frame(1.0 / 60.0);
+}
+
+#[test]
 fn runner_rows_span_their_whole_lane() {
     let mut rt = runtime(state(), full);
     for _ in 0..3 { rt.frame(1.0); }

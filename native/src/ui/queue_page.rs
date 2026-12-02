@@ -34,7 +34,7 @@ pub(super) fn clocks(s: &State, clock: &mut clock::Sample) {
     }
     if let Some((_, at)) = &s.queue_page.toast { clock.until(*at + TOAST_MS); }
 }
-const DRAG_START: f32 = 6.0;
+const DRAG_START: f32 = 4.0;
 
 #[derive(Default)]
 pub(super) struct Search {
