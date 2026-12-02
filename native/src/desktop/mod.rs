@@ -107,6 +107,11 @@ fn request(r: Request) {
     }
 }
 
+/// Whether the window's own server has answered; true without a supervised server.
+pub fn server_ready() -> bool {
+    with(|d| matches!(d.phase, Phase::Ready)).unwrap_or(true)
+}
+
 /// The desktop state; None in headless runs, tests and `--server`.
 pub fn with<R>(f: impl FnOnce(&mut Desktop) -> R) -> Option<R> {
     DESKTOP.get().map(|d| f(&mut d.lock().unwrap()))

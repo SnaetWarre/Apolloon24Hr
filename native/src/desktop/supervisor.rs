@@ -93,6 +93,8 @@ struct Inner {
     exit: Option<Option<i32>>,
     quitting: bool,
     error_tail: String,
+    /// The launched server has not yet said it listens; asking it before then stalls on Windows.
+    awaiting_listen: bool,
 }
 
 #[derive(Clone, Default)]
@@ -100,7 +102,10 @@ pub struct Supervisor {
     inner: Arc<Mutex<Inner>>,
 }
 
-/// A refused local connection costs microseconds; the window opens the moment the server answers.
+/// The server prints this line once its port accepts connections.
+pub const LISTENING_LINE: &str = "Apolloon Rust http://";
+
+/// The window opens the moment the server says it listens.
 const HEALTH_RETRY: Duration = Duration::from_millis(5);
 
 impl Supervisor {
@@ -143,16 +148,24 @@ impl Supervisor {
             let mut inner = self.inner.lock().unwrap();
             inner.generation += 1;
             inner.exit = None;
+            inner.awaiting_listen = true;
             inner.child = Some(child);
             inner.lifeline = lifeline;
             inner.generation
         };
         if let Some(out) = stdout {
+            let inner = self.inner.clone();
             std::thread::spawn(move || {
                 for line in std::io::BufReader::new(out)
                     .split(b'\n')
                     .map_while(Result::ok)
                 {
+                    if line.starts_with(LISTENING_LINE.as_bytes()) {
+                        let mut inner = inner.lock().unwrap();
+                        if inner.generation == generation {
+                            inner.awaiting_listen = false;
+                        }
+                    }
                     let _ = writeln!(std::io::stdout().lock(), "{}", String::from_utf8_lossy(&line));
                     write_log(&[line.as_slice(), b"\n"].concat());
                 }
@@ -246,6 +259,12 @@ impl Supervisor {
                         error_output: inner.error_tail.clone(),
                         port,
                     });
+                }
+                // On Windows a connection to a port nobody listens on yet takes about 500 ms to fail.
+                if inner.awaiting_listen {
+                    drop(inner);
+                    std::thread::sleep(HEALTH_RETRY);
+                    continue;
                 }
             }
             if client

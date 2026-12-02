@@ -820,7 +820,7 @@ pub fn serve(db: Arc<Mutex<Db>>, port: u16) -> Result<()> {
         let listener = tokio::net::TcpListener::bind(("0.0.0.0", port))
             .await
             .map_err(|e| e.to_string())?;
-        println!("Apolloon Rust http://127.0.0.1:{port}");
+        println!("{}127.0.0.1:{port}", crate::desktop::supervisor::LISTENING_LINE);
         axum::serve(
             listener.tap_io(|socket| { let _ = socket.set_nodelay(true); }),
             router(Host::new(db, port))

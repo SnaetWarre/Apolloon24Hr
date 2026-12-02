@@ -64,6 +64,10 @@ fn app() -> db::Result<()> {
         });
         // In-process server only when asked (APOLLOON_NATIVE_INPROCESS=1); otherwise the desktop
         // app supervises it as a child process (desktop/supervisor.rs), as Electron does.
+        if !headless {
+            // On macOS the GPU device and pipeline start on a thread while the server launches.
+            rune::prewarm_gpu();
+        }
         let inprocess = std::env::var_os("APOLLOON_NATIVE_INPROCESS").is_some();
         let _server = if std::env::var_os("APOLLOON_NATIVE_URL").is_none() && !headless && inprocess {
             Some(server::start(database()?, port()?)?)

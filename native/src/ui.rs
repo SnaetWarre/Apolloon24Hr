@@ -3404,6 +3404,11 @@ fn start_transport(url: String, commands: Receiver<Command>, updates: Updates, _
         let mut ever_connected = false;
         let opened = Instant::now();
         loop {
+            // A request before the server listens stalls for about 500 ms on Windows.
+            if !ever_connected && !crate::desktop::server_ready() && opened.elapsed() < FIRST_STATE_PATIENCE {
+                std::thread::sleep(FIRST_STATE_RETRY);
+                continue;
+            }
             let started = Instant::now();
             let path = synced.lock().unwrap().state_path(after.as_deref(), None);
             let mut update = refresh(&client, &url, &synced, false, None, &path);
