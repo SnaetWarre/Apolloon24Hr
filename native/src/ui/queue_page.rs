@@ -1176,7 +1176,7 @@ fn board(s: &State) -> El {
         } else {
             format!("{} van {total} lopers", list.len())
         };
-        let mut rows = col().pr(15.0);
+        let mut rows = col();
         for r in list.iter() {
             rows = rows.child(runner_row(s, r, &b, drop_action.as_ref()));
         }
@@ -1481,6 +1481,7 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
             details.push(text(format!("~{pace}")).font(small).color(p.t.ink3));
         }
         let profile_id = id.clone();
+        let drag_id = id.clone();
         let mut identity = col()
             .key(format!("queue-identity-{id}"))
             .role("button")
@@ -1492,6 +1493,9 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
             .py(2.0)
             .gap(3.0)
             .on_press(move |s: &mut State| s.send("runners.profile", json!({"id":profile_id})))
+            // The name and labels are most of the row: a click opens the profile, a drag moves the
+            // runner like a drag anywhere else on the row.
+            .on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut Tx| drag(s, &drag_id, d, tx))
             .child(title);
         // No empty second line without labels, laps or pace, so the name lines up with the place in
         // line and the timer.
