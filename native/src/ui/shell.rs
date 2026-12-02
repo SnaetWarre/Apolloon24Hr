@@ -121,7 +121,7 @@ pub(super) fn load_icons(cache: &rune::ImageCache) {
                     let svg = format!(
                         r#"<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#
                     );
-                    icons.insert((name, dark, tone), cache.svg(svg.into_bytes(), 18.0, 2.0));
+                    icons.insert((name, dark, tone), cache.svg(svg.into_bytes(), 18.0, 3.0));
                 }
             }
         }
@@ -281,6 +281,34 @@ pub(super) fn collapsed_sidebar_width(traffic_lights_inset: f32, zoom: f32) -> f
     }
 }
 
+/// Size of the collapsed rail's controls in view points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Rail {
+    pub item_w: f32,
+    pub item_h: f32,
+    pub icon: f32,
+}
+
+/// Collapsed rail controls. Under macOS's traffic lights they span the same width as the three
+/// buttons, with larger icons, so the wider rail and its icons read as one column.
+pub(super) fn rail(traffic_lights_inset: f32, zoom: f32) -> Rail {
+    if traffic_lights_inset > 0.0 {
+        let lights_w = traffic_lights_inset - MAC_TRAFFIC_LIGHTS_X / zoom.max(0.5);
+        let item_w = lights_w.clamp(40.0, 60.0);
+        Rail {
+            item_w,
+            item_h: if item_w >= 52.0 { 44.0 } else { 38.0 },
+            icon: if item_w >= 52.0 { 24.0 } else { 21.0 },
+        }
+    } else {
+        Rail {
+            item_w: 40.0,
+            item_h: 32.0,
+            icon: 18.0,
+        }
+    }
+}
+
 /// Top padding for the sidebar in view points, keeping the top control clear of macOS's traffic
 /// lights at any operator zoom.
 pub(super) fn sidebar_top_padding(traffic_lights_inset: f32, zoom: f32) -> f32 {
@@ -296,6 +324,7 @@ pub(super) fn sidebar_top_padding(traffic_lights_inset: f32, zoom: f32) -> f32 {
 pub(super) fn sidebar(s: &State, traffic_lights_inset: f32, zoom: f32) -> El {
     let c = tok::tones(s.dark);
     let collapsed = s.collapsed;
+    let rail = rail(traffic_lights_inset, zoom);
     let toggle_label = if collapsed {
         "Zijbalk uitklappen"
     } else {
@@ -308,15 +337,23 @@ pub(super) fn sidebar(s: &State, traffic_lights_inset: f32, zoom: f32) -> El {
         .expanded(!collapsed)
         .focusable(true)
         .press_on_return()
-        .size(28.0, 28.0)
+        .size(
+            if collapsed { rail.item_w } else { 28.0 },
+            if collapsed { rail.item_h } else { 28.0 },
+        )
         .center()
-        .radius(6.0)
+        .radius(if collapsed { 8.0 } else { 6.0 })
         .hover(c.surface3)
         .on_press_tx(|s: &mut State, tx: &mut Tx| {
             s.collapsed = !s.collapsed;
             leave_keys_to_timing(tx);
         })
-        .child(icon("panelLeft", s.dark, 2, 18.0));
+        .child(icon(
+            "panelLeft",
+            s.dark,
+            2,
+            if collapsed { rail.icon } else { 18.0 },
+        ));
     let top = if collapsed {
         col().items_center().child(toggle)
     } else {
@@ -361,7 +398,7 @@ pub(super) fn sidebar(s: &State, traffic_lights_inset: f32, zoom: f32) -> El {
             group = group.label(title).role("group");
         }
         for &i in pages {
-            group = group.child(nav_link(s, i));
+            group = group.child(nav_link(s, i, rail));
         }
         nav = nav.child(group);
     }
@@ -385,7 +422,7 @@ pub(super) fn sidebar(s: &State, traffic_lights_inset: f32, zoom: f32) -> El {
     if collapsed {
         side = side.items_center();
     }
-    side.child(footer(s))
+    side.child(footer(s, rail))
 }
 
 /// A click leaves nothing focused, so Space and Enter go on to clock the handoff instead of
@@ -396,7 +433,7 @@ pub(super) fn leave_keys_to_timing(tx: &mut Tx) {
     }
 }
 
-fn nav_link(s: &State, i: usize) -> El {
+fn nav_link(s: &State, i: usize, rail: Rail) -> El {
     let t = tok::theme(s.dark);
     let c = tok::tones(s.dark);
     let current = s.page == i;
@@ -419,7 +456,7 @@ fn nav_link(s: &State, i: usize) -> El {
             leave_keys_to_timing(tx);
         });
     if s.collapsed {
-        link = link.w(40.0).center();
+        link = link.w(rail.item_w).h(rail.item_h).radius(8.0).center();
     }
     // On the light window a white pill shows the page, as in Hex's light theme.
     if current {
@@ -428,7 +465,8 @@ fn nav_link(s: &State, i: usize) -> El {
     }
     let image = i * 3 + if current { 2 } else { usize::from(s.dark) };
     if let Some(img) = s.icons.get(image) {
-        link = link.child(rune::el().size(18.0, 18.0).pixels(img.pixels()));
+        let size = if s.collapsed { rail.icon } else { 18.0 };
+        link = link.child(rune::el().size(size, size).pixels(img.pixels()));
     }
     if !s.collapsed {
         link =
@@ -452,7 +490,7 @@ fn sidebar_row(key: &str) -> El {
         .radius(6.0)
 }
 
-fn footer(s: &State) -> El {
+fn footer(s: &State, rail: Rail) -> El {
     let t = tok::theme(s.dark);
     let c = tok::tones(s.dark);
     let mut footer = col().gap(2.0).pt(12.0);
@@ -500,7 +538,7 @@ fn footer(s: &State) -> El {
         .border(1.0, rune::Color::TRANSPARENT)
         .child(dot(dot_color).mt(if s.collapsed { 0.0 } else { 6.0 }));
     if s.collapsed {
-        card = card.w(40.0).py(8.0).center();
+        card = card.w(rail.item_w).py(8.0).center();
     } else {
         card = card.px(8.0).w_full();
     }
@@ -595,14 +633,14 @@ fn footer(s: &State) -> El {
             );
         }
     }
-    footer.child(theme_switch(s))
+    footer.child(theme_switch(s, rail))
 }
 
-fn theme_switch(s: &State) -> El {
+fn theme_switch(s: &State, rail: Rail) -> El {
     let t = tok::theme(s.dark);
     let c = tok::tones(s.dark);
     let mut group = if s.collapsed {
-        col().w(36.0)
+        col().w(rail.item_w.max(36.0))
     } else {
         row().w_full()
     }
@@ -809,6 +847,22 @@ mod tests {
         assert_eq!(collapsed_sidebar_width(76.0 / 1.6, 1.6), 60.0);
         // Operator zoom 80%: 76/0.8 + 16/0.8 = 115 view pt (= 92 window pt).
         assert!((collapsed_sidebar_width(76.0 / 0.8, 0.8) - 115.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn collapsed_rail_controls_span_the_traffic_lights() {
+        assert_eq!(rail(0.0, 1.0), Rail { item_w: 40.0, item_h: 32.0, icon: 18.0 });
+        // macOS 26: buttons span 16..76, so controls are 60 wide with 24pt icons.
+        assert_eq!(rail(76.0, 1.0), Rail { item_w: 60.0, item_h: 44.0, icon: 24.0 });
+        // macOS 15: buttons span 16..68.
+        assert_eq!(rail(68.0, 1.0), Rail { item_w: 52.0, item_h: 44.0, icon: 24.0 });
+        // Operator zoom 160%: 60/1.6 = 37.5 view pt, kept at the 40pt minimum.
+        assert_eq!(rail(76.0 / 1.6, 1.6).item_w, 40.0);
+        // Every rail control fits inside the collapsed width at any zoom.
+        for zoom in [0.8, 1.0, 1.25, 1.6] {
+            let inset = 76.0 / zoom;
+            assert!(rail(inset, zoom).item_w <= collapsed_sidebar_width(inset, zoom) - 16.0);
+        }
     }
 
     #[test]
