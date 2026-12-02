@@ -297,8 +297,8 @@ pub(super) fn rail(traffic_lights_inset: f32, zoom: f32) -> Rail {
         let item_w = lights_w.clamp(40.0, 60.0);
         Rail {
             item_w,
-            item_h: if item_w >= 52.0 { 40.0 } else { 36.0 },
-            icon: if item_w >= 52.0 { 22.0 } else { 20.0 },
+            item_h: if item_w >= 52.0 { 44.0 } else { 38.0 },
+            icon: if item_w >= 52.0 { 24.0 } else { 21.0 },
         }
     } else {
         Rail {
@@ -852,10 +852,10 @@ mod tests {
     #[test]
     fn collapsed_rail_controls_span_the_traffic_lights() {
         assert_eq!(rail(0.0, 1.0), Rail { item_w: 40.0, item_h: 32.0, icon: 18.0 });
-        // macOS 26: buttons span 16..76, so controls are 60 wide with 22pt icons.
-        assert_eq!(rail(76.0, 1.0), Rail { item_w: 60.0, item_h: 40.0, icon: 22.0 });
+        // macOS 26: buttons span 16..76, so controls are 60 wide with 24pt icons.
+        assert_eq!(rail(76.0, 1.0), Rail { item_w: 60.0, item_h: 44.0, icon: 24.0 });
         // macOS 15: buttons span 16..68.
-        assert_eq!(rail(68.0, 1.0), Rail { item_w: 52.0, item_h: 40.0, icon: 22.0 });
+        assert_eq!(rail(68.0, 1.0), Rail { item_w: 52.0, item_h: 44.0, icon: 24.0 });
         // Operator zoom 160%: 60/1.6 = 37.5 view pt, kept at the 40pt minimum.
         assert_eq!(rail(76.0 / 1.6, 1.6).item_w, 40.0);
         // Every rail control fits inside the collapsed width at any zoom.
