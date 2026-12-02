@@ -3227,6 +3227,10 @@ pub(crate) fn merge_history(held: &mut Value, delta: &Value) -> bool {
     true
 }
 const POLL_EVERY: Duration = Duration::from_millis(200);
+#[cfg(not(target_arch = "wasm32"))]
+const FIRST_STATE_RETRY: Duration = Duration::from_millis(5);
+#[cfg(not(target_arch = "wasm32"))]
+const FIRST_STATE_PATIENCE: Duration = Duration::from_secs(20);
 fn poll_delay(snapshot: &Value, after: Option<&str>, elapsed: Duration) -> Duration {
     let token = snapshot["changeToken"].as_str();
     if snapshot.is_null() || token.is_none() || token == after {
@@ -3397,13 +3401,17 @@ fn start_transport(url: String, commands: Receiver<Command>, updates: Updates, _
         let mut next_clock_sync = Instant::now();
         let mut next_recovery = Instant::now();
         let mut after: Option<String> = None;
+        let mut ever_connected = false;
+        let opened = Instant::now();
         loop {
             let started = Instant::now();
             let path = synced.lock().unwrap().state_path(after.as_deref(), None);
             let mut update = refresh(&client, &url, &synced, false, None, &path);
-            let wait = poll_delay(&update.snapshot, after.as_deref(), started.elapsed());
-            after = update.snapshot["changeToken"].as_str().map(str::to_owned);
             let connected = !update.snapshot.is_null();
+            ever_connected |= connected || opened.elapsed() > FIRST_STATE_PATIENCE;
+            // Until the local server first answers, ask again right away: the first screen waits on it.
+            let wait = if ever_connected { poll_delay(&update.snapshot, after.as_deref(), started.elapsed()) } else { FIRST_STATE_RETRY };
+            after = update.snapshot["changeToken"].as_str().map(str::to_owned);
             if connected && started >= next_clock_sync {
                 let mut samples = Vec::new();
                 for _ in 0..3 {
