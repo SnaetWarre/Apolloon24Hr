@@ -158,6 +158,9 @@ fn a_press_that_moves_too_far_for_a_click_picks_the_runner_up() {
     let (x, y) = rt.find("queue-identity-a").expect("name");
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
+    rt.pointer_move(x + 3.0, y + 3.0);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("queue-drag-card").is_none(), "a press inside the click slop stays a click");
     rt.pointer_move(x + 5.0, y);
     rt.frame(1.0 / 60.0);
     assert!(rt.find("queue-drag-card").is_some(), "a press past the click slop is a drag");

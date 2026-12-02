@@ -1664,7 +1664,7 @@ fn drag(s: &mut State, id: &str, d: &mut rune::Drag, tx: &mut Tx) {
             let over = target(s, id, at);
             s.queue_page.card_at.set([at[0] - 24.0, at[1] - 26.0]);
             if let Some(g) = &mut s.queue_page.drag {
-                let start = !g.active && (d.dx * d.dx + d.dy * d.dy).sqrt() >= DRAG_START;
+                let start = !g.active && d.dx.abs().max(d.dy.abs()) > DRAG_START;
                 if start {
                     g.active = true;
                 }
