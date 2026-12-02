@@ -100,6 +100,9 @@ pub struct Supervisor {
     inner: Arc<Mutex<Inner>>,
 }
 
+/// A refused local connection costs microseconds; the window opens the moment the server answers.
+const HEALTH_RETRY: Duration = Duration::from_millis(5);
+
 impl Supervisor {
     /// Starts the server and keeps it running until `stop` or `drop_server`.
     pub fn launch(&self, env: BTreeMap<String, String>, data_dir: PathBuf) -> Result<(), String> {
@@ -252,7 +255,7 @@ impl Supervisor {
             {
                 return Ok(());
             }
-            std::thread::sleep(Duration::from_millis(200));
+            std::thread::sleep(HEALTH_RETRY);
         }
         Err(StartupFailure::ServerTimeout {
             seconds: timeout.as_secs(),
