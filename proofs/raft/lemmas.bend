@@ -1944,3 +1944,158 @@ def pw_nth(gs: List<&2, M.Grant>, i: Nat, j: Nat, w: S.T(PW(gs)))
       ag_nth_sym(v, t, c, l, k, r, i0, and_l(AG(v, t, c, r), PW(r), w))
     case M.Grant{+v, +t, +c, l, k} <> +r 1n+i0 1n+j0:
       pw_nth(r, i0, j0, and_r(AG(v, t, c, r), PW(r), w))
+
+# Law 3: a pre-vote touches no disk
+# =================================
+
+def dv_alive(-self: M.Host, -nd: M.Node, -gh: M.Ghost, -from: M.Host, -asked: Nat, -clog: List<&2, M.Entry>,
+  -ok1: Bool, -ok2: Bool, live: Bool, ld: Maybe<&2, M.Host>)
+  -> {M.disk_of(onode(M.vote_alive(self, nd, gh, from, True{}, asked, clog, ok1, ok2, live, ld))) == M.disk_of(nd) : M.Disk}:
+  match live ld:
+    case True{} Some{l}:
+      {==}
+    case True{} None{}:
+      {==}
+    case False{} ld0:
+      {==}
+
+def dv(-self: M.Host, nd: M.Node, -gh: M.Ghost, -from: M.Host, -asked: Nat, -clog: List<&2, M.Entry>,
+  -ok1: Bool, -ok2: Bool)
+  -> {M.disk_of(onode(M.handle_vote(self, nd, gh, from, True{}, asked, clog, ok1, ok2))) == M.disk_of(nd) : M.Disk}:
+  match nd:
+    case M.Node{+d, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}}:
+      dv_alive(self, M.Node{d, M.Mem{r, ld, f, c, p, e, pa, pb, pc}}, gh, from, asked, clog, ok1, ok2,
+        M.alive(M.Mem{r, ld, f, c, p, e, pa, pb, pc}), ld)
+
+# a laptop's step changes only that laptop's disk
+def d_run(s: M.St, n: M.Host, out: M.Out, -rest: List<&2, M.Msg>, h: M.Host,
+  e: {M.disk_of(onode(out)) == M.disk_of(M.get(s, n)) : M.Disk})
+  -> {M.disk_of(M.get(M.run(s, n, out, rest), h)) == M.disk_of(M.get(s, h)) : M.Disk}:
+  match s n out h:
+    case M.St{a, b, c, net, gh} M.HA{} M.Out{nd, msgs, g2} M.HA{}:
+      e
+    case M.St{a, b, c, net, gh} M.HA{} M.Out{nd, msgs, g2} M.HB{}:
+      {==}
+    case M.St{a, b, c, net, gh} M.HA{} M.Out{nd, msgs, g2} M.HC{}:
+      {==}
+    case M.St{a, b, c, net, gh} M.HB{} M.Out{nd, msgs, g2} M.HA{}:
+      {==}
+    case M.St{a, b, c, net, gh} M.HB{} M.Out{nd, msgs, g2} M.HB{}:
+      e
+    case M.St{a, b, c, net, gh} M.HB{} M.Out{nd, msgs, g2} M.HC{}:
+      {==}
+    case M.St{a, b, c, net, gh} M.HC{} M.Out{nd, msgs, g2} M.HA{}:
+      {==}
+    case M.St{a, b, c, net, gh} M.HC{} M.Out{nd, msgs, g2} M.HB{}:
+      {==}
+    case M.St{a, b, c, net, gh} M.HC{} M.Out{nd, msgs, g2} M.HC{}:
+      e
+
+def pv_req(+s: M.St, +i: Nat, +ok1: Bool, +ok2: Bool, +from: M.Host, +to: M.Host, pre: Bool, +t: Nat,
+  +clog: List<&2, M.Entry>, +h: M.Host, w: S.T(pre))
+  -> {M.disk_of(M.get(M.deliver(s, i, ok1, ok2, Some{M.VoteReq{from, to, pre, t, clog}}), h))
+        == M.disk_of(M.get(s, h)) : M.Disk}:
+  match pre:
+    case True{}:
+      d_run(s, to, M.recv(to, M.get(s, to), M.gh_of(s), M.VoteReq{from, to, True{}, t, clog}, ok1, ok2),
+        M.remove(M.net_of(s), i), h,
+        dv(to, M.get(s, to), M.gh_of(s), from, t, clog, ok1, ok2))
+    case False{}:
+      Empty.absurd({M.disk_of(M.get(M.deliver(s, i, ok1, ok2, Some{M.VoteReq{from, to, False{}, t, clog}}), h))
+        == M.disk_of(M.get(s, h)) : M.Disk}, w)
+
+def pv_deliver(+s: M.St, +i: Nat, +ok1: Bool, +ok2: Bool, m: Maybe<&2, M.Msg>, +h: M.Host,
+  w: S.T(S.is_prevote(m)))
+  -> {M.disk_of(M.get(M.deliver(s, i, ok1, ok2, m), h)) == M.disk_of(M.get(s, h)) : M.Disk}:
+  match m:
+    case None{}:
+      {==}
+    case Some{M.VoteReq{from, to, pre, t, clog}}:
+      pv_req(s, i, ok1, ok2, from, to, pre, t, clog, h, w)
+    case Some{M.VoteRep{from, to, pre, asked, t, granted, ldr}}:
+      Empty.absurd({M.disk_of(M.get(M.deliver(s, i, ok1, ok2,
+        Some{M.VoteRep{from, to, pre, asked, t, granted, ldr}}), h)) == M.disk_of(M.get(s, h)) : M.Disk}, w)
+    case Some{M.AppReq{from, to, t, prev, pid, es, resync, base}}:
+      Empty.absurd({M.disk_of(M.get(M.deliver(s, i, ok1, ok2,
+        Some{M.AppReq{from, to, t, prev, pid, es, resync, base}}), h)) == M.disk_of(M.get(s, h)) : M.Disk}, w)
+    case Some{M.AppRep{from, to, asked, t, ok, r, hseq, hid}}:
+      Empty.absurd({M.disk_of(M.get(M.deliver(s, i, ok1, ok2,
+        Some{M.AppRep{from, to, asked, t, ok, r, hseq, hid}}), h)) == M.disk_of(M.get(s, h)) : M.Disk}, w)
+
+# Law 4: a vote is granted only to an up-to-date candidate
+# ========================================================
+# UQ: if the answer grants, the candidate's log (clog) is at least as up to
+# date as l, the voter's log when the request came in.
+
+def UQ(o: M.Out, +clog: List<&2, M.Entry>, l: List<&2, M.Entry>) -> Data:
+  S.T(S.imp(S.granted_in(S.out_msgs(o)), M.up_to_date(M.head_epoch(clog), M.len(clog), l)))
+
+def or_false(+g: Bool, w: S.T(g || False{})) -> S.T(g):
+  match g:
+    case True{}:
+      Unit{}
+    case False{}:
+      w
+
+def u_store(-self: M.Host, -nd: M.Node, -gh: M.Ghost, -from: M.Host, -asked: Nat, -clog: List<&2, M.Entry>,
+  stored: Bool, -l: List<&2, M.Entry>, hu: S.T(M.up_to_date(M.head_epoch(clog), M.len(clog), l)))
+  -> UQ(M.vote_store(self, nd, gh, from, asked, clog, stored), clog, l):
+  match stored:
+    case True{}:
+      hu
+    case False{}:
+      Unit{}
+
+def u_check(-self: M.Host, +nd: M.Node, -gh: M.Ghost, +from: M.Host, +asked: Nat, -clog: List<&2, M.Entry>,
+  +ok2: Bool, can: Bool, -l: List<&2, M.Entry>,
+  hc: S.T(S.imp(can, M.up_to_date(M.head_epoch(clog), M.len(clog), l))))
+  -> UQ(M.vote_check(self, nd, gh, from, asked, clog, ok2, can), clog, l):
+  match can:
+    case True{}:
+      u_store(self, nd, gh, from, asked, clog, ok2 && Nat.is_eq(M.term_of(nd), asked), l, hc)
+    case False{}:
+      Unit{}
+
+def imp_and_into(+a: Bool, +b: Bool, -c: Bool, w: S.T(S.imp(a, c))) -> S.T(S.imp(a && b, c)):
+  match a:
+    case True{}:
+      imp_yes(b, c, w)
+    case False{}:
+      Unit{}
+
+def u_stale(-self: M.Host, +nd: M.Node, -gh: M.Ghost, +from: M.Host, +asked: Nat, -clog: List<&2, M.Entry>,
+  +ok1: Bool, +ok2: Bool, +utd: Bool, stale: Bool, -l: List<&2, M.Entry>,
+  hu: S.T(S.imp(utd, M.up_to_date(M.head_epoch(clog), M.len(clog), l))))
+  -> UQ(M.vote_stale(self, nd, gh, from, asked, clog, ok1, ok2, utd, stale), clog, l):
+  match stale:
+    case True{}:
+      Unit{}
+    case False{}:
+      +nd1 = Bool.pick(M.Node, Nat.is_gt(asked, M.term_of(nd)), M.become_follower(nd, asked, None{}, ok1), nd)
+      u_check(self, nd1, gh, from, asked, clog, ok2, utd && M.vote_free(M.voted_for(M.vote_of(nd1), asked), from), l,
+        imp_and_into(utd, M.vote_free(M.voted_for(M.vote_of(nd1), asked), from),
+          M.up_to_date(M.head_epoch(clog), M.len(clog), l), hu))
+
+def u_pre(-self: M.Host, +nd: M.Node, -gh: M.Ghost, +from: M.Host, pre: Bool, +asked: Nat,
+  +clog: List<&2, M.Entry>, +ok1: Bool, +ok2: Bool)
+  -> UQ(M.vote_pre(self, nd, gh, from, pre, asked, clog, ok1, ok2), clog, M.log_of(nd)):
+  match pre:
+    case True{}:
+      +u = M.up_to_date(M.head_epoch(clog), M.len(clog), M.log_of(nd))
+      +g = Nat.is_gt(asked, M.term_of(nd))
+      imp_from((u && g) || False{}, u, +y => and_l(u, g, or_false(u && g, y)))
+    case False{}:
+      u_stale(self, nd, gh, from, asked, clog, ok1, ok2,
+        M.up_to_date(M.head_epoch(clog), M.len(clog), M.log_of(nd)), Nat.is_lt(asked, M.term_of(nd)),
+        M.log_of(nd), imp_refl(M.up_to_date(M.head_epoch(clog), M.len(clog), M.log_of(nd))))
+
+def u_alive(-self: M.Host, +nd: M.Node, -gh: M.Ghost, +from: M.Host, pre: Bool, +asked: Nat,
+  +clog: List<&2, M.Entry>, +ok1: Bool, +ok2: Bool, live: Bool, ld: Maybe<&2, M.Host>)
+  -> UQ(M.vote_alive(self, nd, gh, from, pre, asked, clog, ok1, ok2, live, ld), clog, M.log_of(nd)):
+  match live ld:
+    case True{} Some{l}:
+      Unit{}
+    case True{} None{}:
+      u_pre(self, nd, gh, from, pre, asked, clog, ok1, ok2)
+    case False{} ld0:
+      u_pre(self, nd, gh, from, pre, asked, clog, ok1, ok2)

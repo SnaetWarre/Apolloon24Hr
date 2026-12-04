@@ -25,3 +25,20 @@ def Laws.term_never_decreases(s, ev, h):
 # its pairwise part says any two votes agree.
 def Laws.one_vote_per_term(s, r, i, j):
   L.pw_nth(S.grants(s), i, j, L.inv_pw(s, L.inv_reach(s, r)))
+
+# LAW 3: the pre-vote request's handler answers and changes nothing; the
+# other laptops are untouched.
+def Laws.prevote_keeps_disks(s, i, ok1, ok2, h, w):
+  L.pv_deliver(s, i, ok1, ok2, M.nth(M.net_of(s), i), h, w)
+
+# LAW 4: each refusal grants nothing; a pre-vote and a stored vote grant only
+# with the up-to-date test passed.
+def Laws.vote_needs_up_to_date(self, nd, gh, from, pre, asked, clog, ok1, ok2):
+  match nd:
+    case M.Node{+d, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}}:
+      L.u_alive(self, M.Node{d, M.Mem{r, ld, f, c, p, e, pa, pb, pc}}, gh, from, pre, asked, clog, ok1, ok2,
+        M.alive(M.Mem{r, ld, f, c, p, e, pa, pb, pc}), ld)
+
+# LAW 4 (history): part of the law 2 invariant.
+def Laws.votes_went_up_to_date(s, r):
+  L.inv_utd(s, L.inv_reach(s, r))

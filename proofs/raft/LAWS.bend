@@ -35,8 +35,8 @@ law one_vote_per_term:
 # LAW 3: a pre-vote changes no persistent state. Delivering a pre-vote
 # request leaves every laptop's disk (term, vote slot, log) as it was.
 law prevote_keeps_disks:
-  for s: M.St
-  for i: Nat
+  for +s: M.St
+  for +i: Nat
   for ok1: Bool
   for ok2: Bool
   for h: M.Host
