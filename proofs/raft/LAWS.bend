@@ -71,9 +71,9 @@ law votes_went_up_to_date:
 # laptop leads after the step, and its log's entry at the new index was
 # made in its current term (the Figure 8 rule).
 law commit_only_own_term:
-  for s: M.St
+  for +s: M.St
   for ev: M.Ev
-  for h: M.Host
+  for +h: M.Host
   S.T(S.imp(Nat.is_lt(M.committed_of(M.get(s, h)), M.committed_of(M.get(M.step(s, ev), h))),
             M.is_leader(M.role_of(M.get(M.step(s, ev), h)))
               && M.opt_eq(M.entry_term(M.log_of(M.get(M.step(s, ev), h)),

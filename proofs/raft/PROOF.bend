@@ -42,3 +42,19 @@ def Laws.vote_needs_up_to_date(self, nd, gh, from, pre, asked, clog, ok1, ok2):
 # LAW 4 (history): part of the law 2 invariant.
 def Laws.votes_went_up_to_date(s, r):
   L.inv_utd(s, L.inv_reach(s, r))
+
+# LAW 5: through any handler the commit index stays put, except in
+# advance_commit, which only a leader reaches and which commits only an
+# entry of the leader's term; a step changes only the laptop that acted.
+def Laws.commit_only_own_term(s, ev, h):
+  match ev:
+    case M.Act{+n, +inp}:
+      L.k_run(s, n, M.handle(n, M.get(s, n), M.gh_of(s), inp), M.net_of(s), h,
+        L.k_handle(n, M.get(s, n), M.gh_of(s), inp, M.committed_of(M.get(s, n)),
+          L.le_refl(M.committed_of(M.get(s, n)))))
+    case M.Deliver{+i, +ok1, +ok2}:
+      L.k_deliver(s, i, ok1, ok2, M.nth(M.net_of(s), i), h)
+    case M.Drop{i}:
+      L.k_setnet(s, M.remove(M.net_of(s), i), h)
+    case M.Dup{i}:
+      L.k_setnet(s, M.dup(M.net_of(s), i), h)
