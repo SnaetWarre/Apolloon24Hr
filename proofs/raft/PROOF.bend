@@ -20,3 +20,8 @@ def Laws.term_never_decreases(s, ev, h):
       L.setnet_le(s, M.remove(M.net_of(s), i), h)
     case M.Dup{i}:
       L.setnet_le(s, M.dup(M.net_of(s), i), h)
+
+# LAW 2: the invariant (lemmas.bend, "Law 2") holds in every reachable state;
+# its pairwise part says any two votes agree.
+def Laws.one_vote_per_term(s, r, i, j):
+  L.pw_nth(S.grants(s), i, j, L.inv_pw(s, L.inv_reach(s, r)))

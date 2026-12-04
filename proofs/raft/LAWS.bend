@@ -2,7 +2,9 @@
 # proves them. model.bend is the model; spec.bend has the helpers the laws
 # are stated with. A law over `Reach<s>` holds in every state that some
 # sequence of events reaches from the initial state; a law over any `s`
-# holds even in states no trace reaches.
+# holds even in states no trace reaches. A `+` or `-` on a variable only
+# says whether a proof may read it at run time; it never changes what a law
+# says.
 
 import Base
 import ./model.bend as M
@@ -24,7 +26,7 @@ law term_never_decreases:
 # the same term went to the same candidate. This covers crashes (the vote
 # slot is on disk), failed vote writes, and a candidate's vote for itself.
 law one_vote_per_term:
-  for -s: M.St
+  for +s: M.St
   for r: M.Reach<s>
   for i: Nat
   for j: Nat
@@ -60,7 +62,7 @@ law vote_needs_up_to_date:
 # LAW 4 (history): every vote ever given in a reachable state went to a
 # candidate at least as up to date as the voter was when it voted.
 law votes_went_up_to_date:
-  for -s: M.St
+  for +s: M.St
   for r: M.Reach<s>
   S.T(S.all_up_to_date(S.grants(s)))
 
