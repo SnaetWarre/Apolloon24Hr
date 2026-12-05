@@ -5246,3 +5246,191 @@ def mok_append(+tb: List<&2, List<&2, M.Entry>>, +self: M.Host, nd: M.Node, +to:
   match nd:
     case M.Node{M.Disk{+t, v, +l}, M.Mem{r, ld, f, c, +p, e, +pa, +pb, +pc}}:
       mok_peer(tb, self, to, t, l, p, M.peer_of(M.Mem{r, ld, f, c, p, e, pa, pb, pc}, to), k, hw)
+
+# The follower's append (append_from_leader)
+# ------------------------------------------
+
+def opt_some(m: Maybe<&2, Nat>, -i: Nat, w: S.T(M.opt_eq(m, Some{i}))) -> S.T(Bool.not(M.is_none_nat(m))):
+  match m:
+    case None{}:
+      Empty.absurd(S.T(Bool.not(True{})), w)
+    case Some{x}:
+      Unit{}
+
+def not_not(+a: Bool, w: S.T(Bool.not(Bool.not(a)))) -> S.T(a):
+  match a:
+    case True{}:
+      Unit{}
+    case False{}:
+      w
+
+def len0(l: List<&2, M.Entry>, w: S.T(Nat.is_eq(M.len(l), 0n))) -> {l == [] : List<&2, M.Entry>}:
+  match l:
+    case Nil{}:
+      {==}
+    case x <> r:
+      Empty.absurd({x <> r == [] : List<&2, M.Entry>}, w)
+
+# the entry with id i at seq s, in a chain of records: the log up to s is
+# the record of i
+def k_rec(+tb: List<&2, List<&2, M.Entry>>, xs: List<&2, M.Entry>, +s: Nat, +i: Nat, +htc: S.T(TC(tb, xs)),
+  h: S.T(M.opt_eq(M.entry_id(xs, s), Some{i}))) -> {M.upto(xs, s) == tget(tb, i) : List<&2, M.Entry>}:
+  match xs:
+    case Nil{}:
+      Empty.absurd({[] == tget(tb, i) : List<&2, M.Entry>}, h)
+    case M.Entry{+xe, +xi, +xk} <> +r:
+      +x = {M.Entry{xe, xi, xk} : M.Entry}
+      bool_case(Nat.is_eq(1n+M.len(r), s),
+        z => (S.T(M.opt_eq(M.m_id(Bool.pick(Maybe<&2, M.Entry>, z, Some{x}, M.entry_at(r, s))), Some{i}))
+               -> {M.upto(x <> r, s) == tget(tb, i) : List<&2, M.Entry>}),
+        +y => +c => tr(Bool, z => {Bool.pick(List<&2, M.Entry>, z, x <> r, M.upto(r, s)) == tget(tb, i) : List<&2, M.Entry>},
+          True{}, Nat.is_le(1n+M.len(r), s), t_eq(Nat.is_le(1n+M.len(r), s), eq_le(1n+M.len(r), s, y)),
+          tr(Nat, z => {x <> r == tget(tb, z) : List<&2, M.Entry>}, xi, i, eq_sound(xi, i, c),
+            leq_sound(x <> r, tget(tb, xi), and_l(leq(x <> r, tget(tb, xi)), TC(tb, r), htc)))),
+        +y => +c => bool_case(Nat.is_le(1n+M.len(r), s),
+          z => {Bool.pick(List<&2, M.Entry>, z, x <> r, M.upto(r, s)) == tget(tb, i) : List<&2, M.Entry>},
+          +d => Empty.absurd({x <> r == tget(tb, i) : List<&2, M.Entry>},
+            not_e(Nat.is_le(1n+M.len(r), M.len(r)), le_succ_no(M.len(r)),
+              le_trans(1n+M.len(r), s, M.len(r), d, eid_some_le(r, s, opt_some(M.entry_id(r, s), i, c))))),
+          +d => k_rec(tb, r, s, i, and_r(leq(x <> r, tget(tb, xi)), TC(tb, r), htc), c)))(h)
+
+# a or b, not a: b
+def or_not_l(+a: Bool, -b: Bool, w: S.T(a || b), n: S.T(Bool.not(a))) -> S.T(b):
+  match a:
+    case True{}:
+      Empty.absurd(S.T(b), n)
+    case False{}:
+      w
+
+# n < a+1 gives n <= a
+def gt_succ_le(+a: Nat, +n: Nat, w: S.T(Nat.is_gt(1n+a, n))) -> S.T(Nat.is_le(n, a)):
+  match a n:
+    case 0n 0n:
+      le_zero(0n)
+    case 1n+ap 0n:
+      le_zero(1n+ap)
+    case 0n 1n+np:
+      Empty.absurd(S.T(Nat.is_le(1n+np, 0n)), not_e(Nat.is_le(0n, np), gt_nle(1n, 1n+np, w), le_zero(np)))
+    case 1n+ap 1n+np:
+      gt_succ_le(ap, np, w)
+
+# the follower's log ends where the request's base ends: the same list
+def e0_same(+tb: List<&2, List<&2, M.Entry>>, +xs: List<&2, M.Entry>, +prev: Nat, +base: List<&2, M.Entry>,
+  +pid: Maybe<&2, Nat>, hle: S.T(Nat.is_le(M.len(xs), Nat.add(prev, 0n))), +htc: S.T(TC(tb, xs)),
+  hbt: S.T(TC(tb, base)), hlen: S.T(Nat.is_eq(M.len(base), prev)),
+  hp: S.T(Bool.not(Nat.is_gt(prev, 0n) && Bool.not(M.opt_eq(M.entry_id(xs, prev), pid)))),
+  hpb: S.T(M.opt_eq(M.head_id(base), pid))) -> {xs == base : List<&2, M.Entry>}:
+  match prev base pid:
+    case 0n b0 p0:
+      trans(List<&2, M.Entry>, xs, [], b0, len0(xs, eq_sym(0n, M.len(xs), le0_eq(M.len(xs), hle))),
+        sym(List<&2, M.Entry>, b0, [], len0(b0, hlen)))
+    case 1n+q Nil{} p0:
+      Empty.absurd({xs == [] : List<&2, M.Entry>}, hlen)
+    case 1n+q M.Entry{+be, +bi, +bk} <> +br None{}:
+      Empty.absurd({xs == M.Entry{be, bi, bk} <> br : List<&2, M.Entry>}, hpb)
+    case 1n+q M.Entry{+be, +bi, +bk} <> +br Some{+i}:
+      +hle1 = tr(Nat, z => S.T(Nat.is_le(M.len(xs), z)), Nat.add(1n+q, 0n), 1n+q, add_zero(1n+q), hle)
+      +ex = trans(List<&2, M.Entry>, xs, M.upto(xs, 1n+q), tget(tb, i),
+              sym(List<&2, M.Entry>, M.upto(xs, 1n+q), xs, upto_all(xs, 1n+q, hle1)),
+              k_rec(tb, xs, 1n+q, i, htc, not_not(M.opt_eq(M.entry_id(xs, 1n+q), Some{i}), hp)))
+      +eb = tr(Nat, z => {M.Entry{be, bi, bk} <> br == tget(tb, z) : List<&2, M.Entry>}, bi, i, eq_sound(bi, i, hpb),
+              leq_sound(M.Entry{be, bi, bk} <> br, tget(tb, bi), and_l(leq(M.Entry{be, bi, bk} <> br, tget(tb, bi)), TC(tb, br), hbt)))
+      trans(List<&2, M.Entry>, xs, tget(tb, i), M.Entry{be, bi, bk} <> br, ex,
+        sym(List<&2, M.Entry>, M.Entry{be, bi, bk} <> br, tget(tb, i), eb))
+
+# while the sent entries reach past the follower's head, keeping the fresh
+# ones on top of its log gives the leader's list
+def e_fresh(+tb: List<&2, List<&2, M.Entry>>, +xs: List<&2, M.Entry>, +prev: Nat, +base: List<&2, M.Entry>,
+  +pid: Maybe<&2, Nat>, t: List<&2, M.Entry>, +htc: S.T(TC(tb, xs)), +hlen: S.T(Nat.is_eq(M.len(base), prev)),
+  +hp: S.T(Bool.not(Nat.is_gt(prev, 0n) && Bool.not(M.opt_eq(M.entry_id(xs, prev), pid)))),
+  +hpb: S.T(M.opt_eq(M.head_id(base), pid)), +hid: S.T(M.ids_ok(t, prev, xs)), +ht: S.T(TC(tb, M.app(t, base))),
+  hle: S.T(Nat.is_le(M.len(xs), Nat.add(prev, M.len(t)))))
+  -> {M.app(M.fresh(t, prev, M.len(xs)), xs) == M.app(t, base) : List<&2, M.Entry>}:
+  match t:
+    case Nil{}:
+      e0_same(tb, xs, prev, base, pid, hle, htc, ht, hlen, hp, hpb)
+    case M.Entry{+e, +i, +k} <> +r:
+      bool_case(Nat.is_gt(1n+Nat.add(prev, M.len(r)), M.len(xs)),
+        z => {M.app(Bool.pick(List<&2, M.Entry>, z, M.Entry{e, i, k} <> M.fresh(r, prev, M.len(xs)), []), xs)
+              == M.Entry{e, i, k} <> M.app(r, base) : List<&2, M.Entry>},
+        +y => tr(List<&2, M.Entry>,
+                w => {M.Entry{e, i, k} <> M.app(M.fresh(r, prev, M.len(xs)), xs) == M.Entry{e, i, k} <> w : List<&2, M.Entry>},
+                M.app(M.fresh(r, prev, M.len(xs)), xs), M.app(r, base),
+                e_fresh(tb, xs, prev, base, pid, r, htc, hlen, hp, hpb,
+                  and_r(Nat.is_gt(1n+Nat.add(prev, M.len(r)), M.len(xs)) || M.opt_eq(M.entry_id(xs, 1n+Nat.add(prev, M.len(r))), Some{i}),
+                    M.ids_ok(r, prev, xs), hid),
+                  and_r(leq(M.Entry{e, i, k} <> M.app(r, base), tget(tb, i)), TC(tb, M.app(r, base)), ht),
+                  gt_succ_le(Nat.add(prev, M.len(r)), M.len(xs), y)),
+                {==}),
+        +y => trans(List<&2, M.Entry>, xs, tget(tb, i), M.Entry{e, i, k} <> M.app(r, base),
+                trans(List<&2, M.Entry>, xs, M.upto(xs, 1n+Nat.add(prev, M.len(r))), tget(tb, i),
+                  sym(List<&2, M.Entry>, M.upto(xs, 1n+Nat.add(prev, M.len(r))), xs,
+                    upto_all(xs, 1n+Nat.add(prev, M.len(r)),
+                      tr(Nat, z => S.T(Nat.is_le(M.len(xs), z)), Nat.add(prev, 1n+M.len(r)), 1n+Nat.add(prev, M.len(r)),
+                        add_succ(prev, M.len(r)), hle))),
+                  k_rec(tb, xs, 1n+Nat.add(prev, M.len(r)), i, htc,
+                    or_not_l(Nat.is_gt(1n+Nat.add(prev, M.len(r)), M.len(xs)),
+                      M.opt_eq(M.entry_id(xs, 1n+Nat.add(prev, M.len(r))), Some{i}),
+                      and_l(Nat.is_gt(1n+Nat.add(prev, M.len(r)), M.len(xs)) || M.opt_eq(M.entry_id(xs, 1n+Nat.add(prev, M.len(r))), Some{i}),
+                        M.ids_ok(r, prev, xs), hid), y))),
+                sym(List<&2, M.Entry>, M.Entry{e, i, k} <> M.app(r, base), tget(tb, i),
+                  leq_sound(M.Entry{e, i, k} <> M.app(r, base), tget(tb, i),
+                    and_l(leq(M.Entry{e, i, k} <> M.app(r, base), tget(tb, i)), TC(tb, M.app(r, base)), ht)))))
+
+# the follower's new log matches the table
+def f_fresh(+tb: List<&2, List<&2, M.Entry>>, +xs: List<&2, M.Entry>, +prev: Nat, +base: List<&2, M.Entry>,
+  +pid: Maybe<&2, Nat>, t: List<&2, M.Entry>, +htc: S.T(TC(tb, xs)), +hlen: S.T(Nat.is_eq(M.len(base), prev)),
+  +hp: S.T(Bool.not(Nat.is_gt(prev, 0n) && Bool.not(M.opt_eq(M.entry_id(xs, prev), pid)))),
+  +hpb: S.T(M.opt_eq(M.head_id(base), pid)), +hid: S.T(M.ids_ok(t, prev, xs)), +ht: S.T(TC(tb, M.app(t, base))))
+  -> S.T(TC(tb, M.app(M.fresh(t, prev, M.len(xs)), xs))):
+  match t:
+    case Nil{}:
+      htc
+    case M.Entry{+e, +i, +k} <> +r:
+      bool_case(Nat.is_gt(1n+Nat.add(prev, M.len(r)), M.len(xs)),
+        z => S.T(TC(tb, M.app(Bool.pick(List<&2, M.Entry>, z, M.Entry{e, i, k} <> M.fresh(r, prev, M.len(xs)), []), xs))),
+        +y => tr(List<&2, M.Entry>, w => S.T(TC(tb, M.Entry{e, i, k} <> w)),
+                M.app(r, base), M.app(M.fresh(r, prev, M.len(xs)), xs),
+                sym(List<&2, M.Entry>, M.app(M.fresh(r, prev, M.len(xs)), xs), M.app(r, base),
+                  e_fresh(tb, xs, prev, base, pid, r, htc, hlen, hp, hpb,
+                    and_r(Nat.is_gt(1n+Nat.add(prev, M.len(r)), M.len(xs)) || M.opt_eq(M.entry_id(xs, 1n+Nat.add(prev, M.len(r))), Some{i}),
+                      M.ids_ok(r, prev, xs), hid),
+                    and_r(leq(M.Entry{e, i, k} <> M.app(r, base), tget(tb, i)), TC(tb, M.app(r, base)), ht),
+                    gt_succ_le(Nat.add(prev, M.len(r)), M.len(xs), y))),
+                ht),
+        +y => htc)
+
+# the log of an append's result
+def res_log(r: M.AppRes) -> List<&2, M.Entry>:
+  match r:
+    case M.AppRes{o, rr, l}:
+      l
+
+# the stages of append_from_leader: each keeps the log or stores the fresh entries
+def g_tail(+tb: List<&2, List<&2, M.Entry>>, +xs: List<&2, M.Entry>, +prev: Nat, +base: List<&2, M.Entry>,
+  +pid: Maybe<&2, Nat>, +es: List<&2, M.Entry>, +ok: Bool, +htc: S.T(TC(tb, xs)), +hlen: S.T(Nat.is_eq(M.len(base), prev)),
+  +hp: S.T(Bool.not(Nat.is_gt(prev, 0n) && Bool.not(M.opt_eq(M.entry_id(xs, prev), pid)))),
+  +hpb: S.T(M.opt_eq(M.head_id(base), pid)), +ht: S.T(TC(tb, M.app(es, base))), +bad: Bool)
+  -> S.T(TC(tb, res_log(M.afl_tail(xs, prev, es, ok, bad)))):
+  match bad:
+    case True{}:
+      htc
+    case False{}:
+      bool_case(M.ids_ok(es, prev, xs), z => S.T(TC(tb, res_log(M.afl_ids(xs, prev, es, ok, z)))),
+        +y => bool_case(ok, z => S.T(TC(tb, res_log(M.afl_store(xs, prev, es, z)))),
+                +o => f_fresh(tb, xs, prev, base, pid, es, htc, hlen, hp, hpb, y, ht),
+                +o => htc),
+        +y => htc)
+
+def g_afl(+tb: List<&2, List<&2, M.Entry>>, +xs: List<&2, M.Entry>, +term: Nat, +prev: Nat, +base: List<&2, M.Entry>,
+  +pid: Maybe<&2, Nat>, +es: List<&2, M.Entry>, +ok: Bool, +htc: S.T(TC(tb, xs)), +hlen: S.T(Nat.is_eq(M.len(base), prev)),
+  +hpb: S.T(M.opt_eq(M.head_id(base), pid)), +ht: S.T(TC(tb, M.app(es, base))))
+  -> S.T(TC(tb, res_log(M.append_from_leader(xs, term, prev, pid, es, ok)))):
+  bool_case(Nat.is_gt(prev, M.len(xs)), z => S.T(TC(tb, res_log(M.afl_behind(xs, term, prev, pid, es, ok, z)))),
+    +y => htc,
+    +y => bool_case(Nat.is_gt(prev, 0n) && Bool.not(M.opt_eq(M.entry_id(xs, prev), pid)),
+            z => S.T(TC(tb, res_log(M.afl_prev(xs, term, prev, es, ok, z)))),
+            +b => htc,
+            +b => g_tail(tb, xs, prev, base, pid, es, ok, htc, hlen, b, hpb, ht,
+                    Nat.is_gt(M.len(xs), Nat.add(prev, M.len(es)))
+                      && Bool.not(M.opt_eq(M.entry_term(xs, 1n+Nat.add(prev, M.len(es))), Some{term})))))
