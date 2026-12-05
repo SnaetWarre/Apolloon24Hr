@@ -7165,26 +7165,65 @@ def gc_suf(gs: List<&2, M.Grant>, +q: M.Host, +t: Nat, +x: List<&2, M.Entry>, +y
         imp_from(c, suf(x, vl), +a => suf_trans(x, y, vl, h, imp_e(c, suf(y, vl), and_l(S.imp(c, suf(y, vl)), GC(r, q, t, y), w), a))),
         gc_suf(r, q, t, x, y, h, and_r(S.imp(c, suf(y, vl)), GC(r, q, t, y), w)))
 
-# a laptop that gave no vote above t (law 2's VI): any y
-def gc_of_vi(gs: List<&2, M.Grant>, +q: M.Host, +t: Nat, +v: M.Vote, +t2: Nat, +y: List<&2, M.Entry>,
-  +hvi: S.T(VI(q, t, v, gs)), +hle: S.T(Nat.is_le(t, t2))) -> S.T(GC(gs, q, t2, y)):
+# every vote q gave is in a term up to t
+def GL(gs: List<&2, M.Grant>, +q: M.Host, +t: Nat) -> Bool:
+  match gs:
+    case Nil{}:
+      True{}
+    case M.Grant{v, u, k, vl, cl} <> r:
+      S.imp(M.Host.eq(v, q), Nat.is_le(u, t)) && GL(r, q, t)
+
+def gl_of_vi(gs: List<&2, M.Grant>, +q: M.Host, +t: Nat, +v: M.Vote, +w: S.T(VI(q, t, v, gs))) -> S.T(GL(gs, q, t)):
   match gs:
     case Nil{}:
       Unit{}
-    case M.Grant{+gv, +gt, +gc, +vl, +cl} <> +r:
-      +c = M.Host.eq(gv, q) && Nat.is_lt(t2, gt)
-      and_i(S.imp(c, suf(y, vl)), GC(r, q, t2, y),
+    case M.Grant{+gv, +gt, +gc, vl, cl} <> +r:
+      and_i(S.imp(M.Host.eq(gv, q), Nat.is_le(gt, t)), GL(r, q, t),
+        imp_from(M.Host.eq(gv, q), Nat.is_le(gt, t),
+          +a => and_l(Nat.is_le(gt, t), S.imp(Nat.is_eq(gt, t), vote_is(v, gt, gc)),
+            imp_e(M.Host.eq(gv, q), gok(gt, gc, t, v), and_l(S.imp(M.Host.eq(gv, q), gok(gt, gc, t, v)), VI(q, t, v, r), w), a))),
+        gl_of_vi(r, q, t, v, and_r(S.imp(M.Host.eq(gv, q), gok(gt, gc, t, v)), VI(q, t, v, r), w)))
+
+def gl_up(gs: List<&2, M.Grant>, +q: M.Host, +t: Nat, +t2: Nat, +w: S.T(GL(gs, q, t)), +h: S.T(Nat.is_le(t, t2)))
+  -> S.T(GL(gs, q, t2)):
+  match gs:
+    case Nil{}:
+      Unit{}
+    case M.Grant{+v, +u, k, vl, cl} <> +r:
+      and_i(S.imp(M.Host.eq(v, q), Nat.is_le(u, t2)), GL(r, q, t2),
+        imp_from(M.Host.eq(v, q), Nat.is_le(u, t2),
+          +a => le_trans(u, t, t2, imp_e(M.Host.eq(v, q), Nat.is_le(u, t), and_l(S.imp(M.Host.eq(v, q), Nat.is_le(u, t)), GL(r, q, t), w), a), h)),
+        gl_up(r, q, t, t2, and_r(S.imp(M.Host.eq(v, q), Nat.is_le(u, t)), GL(r, q, t), w), h))
+
+def gl_le(gs: List<&2, M.Grant>, +q: M.Host, +t: Nat, +u: Nat, +c: M.Host, +hgl: S.T(GL(gs, q, t)),
+  w: S.T(has_grant(gs, q, u, c))) -> S.T(Nat.is_le(u, t)):
+  match gs:
+    case Nil{}:
+      Empty.absurd(S.T(Nat.is_le(u, t)), w)
+    case M.Grant{+gv, +gt, +gc, vl, cl} <> +r:
+      +h1 = and_l(S.imp(M.Host.eq(gv, q), Nat.is_le(gt, t)), GL(r, q, t), hgl)
+      or_e(M.Host.eq(gv, q) && (Nat.is_eq(gt, u) && M.Host.eq(gc, c)), has_grant(r, q, u, c), w, S.T(Nat.is_le(u, t)),
+        +y => tr(Nat, k => S.T(Nat.is_le(k, t)), gt, u,
+          eq_sound(gt, u, and_l(Nat.is_eq(gt, u), M.Host.eq(gc, c), and_r(M.Host.eq(gv, q), Nat.is_eq(gt, u) && M.Host.eq(gc, c), y))),
+          imp_e(M.Host.eq(gv, q), Nat.is_le(gt, t), h1, and_l(M.Host.eq(gv, q), Nat.is_eq(gt, u) && M.Host.eq(gc, c), y))),
+        +y => gl_le(r, q, t, u, c, and_r(S.imp(M.Host.eq(gv, q), Nat.is_le(gt, t)), GL(r, q, t), hgl), y))
+
+# a laptop that gave no vote above t: any y
+def gc_of_gl(gs: List<&2, M.Grant>, +q: M.Host, +t: Nat, +y: List<&2, M.Entry>, +w: S.T(GL(gs, q, t)))
+  -> S.T(GC(gs, q, t, y)):
+  match gs:
+    case Nil{}:
+      Unit{}
+    case M.Grant{+v, +u, k, +vl, cl} <> +r:
+      +c = M.Host.eq(v, q) && Nat.is_lt(t, u)
+      and_i(S.imp(c, suf(y, vl)), GC(r, q, t, y),
         imp_from(c, suf(y, vl),
           +a => Empty.absurd(S.T(suf(y, vl)),
-            not_e(Nat.is_lt(t2, gt),
-              le_nlt(gt, t2, le_trans(gt, t, t2,
-                and_l(Nat.is_le(gt, t), S.imp(Nat.is_eq(gt, t), vote_is(v, gt, gc)),
-                  imp_e(M.Host.eq(gv, q), gok(gt, gc, t, v),
-                    and_l(S.imp(M.Host.eq(gv, q), gok(gt, gc, t, v)), VI(q, t, v, r), hvi),
-                    and_l(M.Host.eq(gv, q), Nat.is_lt(t2, gt), a))),
-                hle)),
-              and_r(M.Host.eq(gv, q), Nat.is_lt(t2, gt), a)))),
-        gc_of_vi(r, q, t, v, t2, y, and_r(S.imp(M.Host.eq(gv, q), gok(gt, gc, t, v)), VI(q, t, v, r), hvi), hle))
+            not_e(Nat.is_lt(t, u),
+              le_nlt(u, t, imp_e(M.Host.eq(v, q), Nat.is_le(u, t), and_l(S.imp(M.Host.eq(v, q), Nat.is_le(u, t)), GL(r, q, t), w),
+                and_l(M.Host.eq(v, q), Nat.is_lt(t, u), a))),
+              and_r(M.Host.eq(v, q), Nat.is_lt(t, u), a)))),
+        gc_of_gl(r, q, t, y, and_r(S.imp(M.Host.eq(v, q), Nat.is_le(u, t)), GL(r, q, t), w)))
 
 # every own vote of c in term u names the log w
 def all_own(gs: List<&2, M.Grant>, +c: M.Host, +u: Nat, +w: List<&2, M.Entry>) -> Bool:
@@ -7223,8 +7262,8 @@ def hoc_add(+g: M.Grant, gs: List<&2, M.Grant>, +c: M.Host, +u: Nat, +cl: List<&
       or_r((M.Host.eq(v, c) && (Nat.is_eq(gt, u) && M.Host.eq(k, c))) && leq(cl2, cl), has_ownc(gs, c, u, cl), w)
 
 # a laptop that gave no vote above t: no own vote in a term above t
-def ao_of_vi(gs: List<&2, M.Grant>, +c: M.Host, +t: Nat, +v: M.Vote, +u: Nat, +w: List<&2, M.Entry>,
-  +hvi: S.T(VI(c, t, v, gs)), +hlt: S.T(Nat.is_lt(t, u))) -> S.T(all_own(gs, c, u, w)):
+def ao_of_gl(gs: List<&2, M.Grant>, +c: M.Host, +t: Nat, +u: Nat, +w: List<&2, M.Entry>,
+  +hgl: S.T(GL(gs, c, t)), +hlt: S.T(Nat.is_lt(t, u))) -> S.T(all_own(gs, c, u, w)):
   match gs:
     case Nil{}:
       Unit{}
@@ -7236,12 +7275,10 @@ def ao_of_vi(gs: List<&2, M.Grant>, +c: M.Host, +t: Nat, +v: M.Vote, +u: Nat, +w
             not_e(Nat.is_lt(t, u),
               le_nlt(u, t, tr(Nat, k => S.T(Nat.is_le(k, t)), gt, u,
                 eq_sound(gt, u, and_l(Nat.is_eq(gt, u), M.Host.eq(gk, c), and_r(M.Host.eq(gv, c), Nat.is_eq(gt, u) && M.Host.eq(gk, c), a))),
-                and_l(Nat.is_le(gt, t), S.imp(Nat.is_eq(gt, t), vote_is(v, gt, gk)),
-                  imp_e(M.Host.eq(gv, c), gok(gt, gk, t, v),
-                    and_l(S.imp(M.Host.eq(gv, c), gok(gt, gk, t, v)), VI(c, t, v, r), hvi),
-                    and_l(M.Host.eq(gv, c), Nat.is_eq(gt, u) && M.Host.eq(gk, c), a))))),
+                imp_e(M.Host.eq(gv, c), Nat.is_le(gt, t), and_l(S.imp(M.Host.eq(gv, c), Nat.is_le(gt, t)), GL(r, c, t), hgl),
+                  and_l(M.Host.eq(gv, c), Nat.is_eq(gt, u) && M.Host.eq(gk, c), a)))),
               hlt))),
-        ao_of_vi(r, c, t, v, u, w, and_r(S.imp(M.Host.eq(gv, c), gok(gt, gk, t, v)), VI(c, t, v, r), hvi), hlt))
+        ao_of_gl(r, c, t, u, w, and_r(S.imp(M.Host.eq(gv, c), Nat.is_le(gt, t)), GL(r, c, t), hgl), hlt))
 
 # each vote: the candidate's own vote in that term named the same log, and
 # the voter's log is a chain of records
@@ -7577,9 +7614,9 @@ def hl_n(+w: List<&2, M.Entry>, +u: Nat, +n: Nat, h: S.T(hl_ok(w, u)), +hu: S.T(
 # A new commit: every win above t holds p, by induction on the win's term.
 # The committing leader s1 gave no vote above t; q2's votes above t hold p.
 def hab_walk(ls1: List<&2, M.LeaderRec>, +ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>,
-  +tb: List<&2, List<&2, M.Entry>>, +p: List<&2, M.Entry>, +t: Nat, +n: Nat, +s1: M.Host, +v: M.Vote, +q2: M.Host,
+  +tb: List<&2, List<&2, M.Entry>>, +p: List<&2, M.Entry>, +t: Nat, +n: Nat, +s1: M.Host, +q2: M.Host,
   +hal: S.T(AL(ls1, gs)), +hlf: S.T(LFS(ls1, gs, tb)), +hb1: S.T(HAb(p, t, n, ls1)), +hab: S.T(HAb(p, t, n, ls)),
-  +hvi: S.T(VI(s1, t, v, gs)), +hq: S.T(Bool.not(M.Host.eq(s1, q2))), +hgc: S.T(GC(gs, q2, t, p)),
+  +hgl: S.T(GL(gs, s1, t)), +hq: S.T(Bool.not(M.Host.eq(s1, q2))), +hgc: S.T(GC(gs, q2, t, p)),
   +hgf: S.T(GFS(gs, gs, tb)), +hut: S.T(S.all_up_to_date(gs)), +hsr: S.T(SR(tb)), +hfw: S.T(FWT(tb)),
   +hrw: S.T(RW(tb, ls)), +hne: S.T(nonempty(p)), +hep: S.T(Nat.is_eq(M.head_epoch(p), t)))
   -> S.T(HAb(p, t, 1n+n, ls1)):
@@ -7599,7 +7636,7 @@ def hab_walk(ls1: List<&2, M.LeaderRec>, +ls: List<&2, M.LeaderRec>, +gs: List<&
             +a => or_e(has_grant(gs, s1, u, c), has_grant(gs, q2, u, c), voter2(gs, c, u, s1, q2, hg, hq),
               S.T(suf(p, w)),
               +b => Empty.absurd(S.T(suf(p, w)),
-                not_e(Nat.is_lt(t, u), le_nlt(u, t, vi_le(gs, s1, t, v, u, c, hvi, b)),
+                not_e(Nat.is_lt(t, u), le_nlt(u, t, gl_le(gs, s1, t, u, c, hgl, b)),
                   and_l(Nat.is_lt(t, u), Nat.is_le(u, 1n+n), y))),
               +b => elect_find(gs, gs, tb, ls, q2, u, c, p, t, n, w, b, hgc, hgf, hut,
                 and_r(TC(tb, w), all_own(gs, c, u, w), and_r(hl_ok(w, u), TC(tb, w) && all_own(gs, c, u, w), lf)),
@@ -7608,13 +7645,13 @@ def hab_walk(ls1: List<&2, M.LeaderRec>, +ls: List<&2, M.LeaderRec>, +gs: List<&
                 hab,
                 hl_n(w, u, n, and_l(hl_ok(w, u), TC(tb, w) && all_own(gs, c, u, w), lf),
                   and_r(Nat.is_lt(t, u), Nat.is_le(u, 1n+n), y)))))),
-        hab_walk(r, ls, gs, tb, p, t, n, s1, v, q2, and_r(HG(gs, c, u), AL(r, gs), hal),
+        hab_walk(r, ls, gs, tb, p, t, n, s1, q2, and_r(HG(gs, c, u), AL(r, gs), hal),
           and_r(LF(M.LeaderRec{c, u, w}, gs, tb), LFS(r, gs, tb), hlf), and_r(S.imp(c0, suf(p, w)), HAb(p, t, n, r), hb1),
-          hab, hvi, hq, hgc, hgf, hut, hsr, hfw, hrw, hne, hep))
+          hab, hgl, hq, hgc, hgf, hut, hsr, hfw, hrw, hne, hep))
 
 def hab_all(+ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>, +tb: List<&2, List<&2, M.Entry>>,
-  +p: List<&2, M.Entry>, +t: Nat, n: Nat, +s1: M.Host, +v: M.Vote, +q2: M.Host, +hal: S.T(AL(ls, gs)),
-  +hlf: S.T(LFS(ls, gs, tb)), +hvi: S.T(VI(s1, t, v, gs)), +hq: S.T(Bool.not(M.Host.eq(s1, q2))),
+  +p: List<&2, M.Entry>, +t: Nat, n: Nat, +s1: M.Host, +q2: M.Host, +hal: S.T(AL(ls, gs)),
+  +hlf: S.T(LFS(ls, gs, tb)), +hgl: S.T(GL(gs, s1, t)), +hq: S.T(Bool.not(M.Host.eq(s1, q2))),
   +hgc: S.T(GC(gs, q2, t, p)), +hgf: S.T(GFS(gs, gs, tb)), +hut: S.T(S.all_up_to_date(gs)), +hsr: S.T(SR(tb)),
   +hfw: S.T(FWT(tb)), +hrw: S.T(RW(tb, ls)), +hne: S.T(nonempty(p)), +hep: S.T(Nat.is_eq(M.head_epoch(p), t)))
   -> S.T(HAb(p, t, n, ls)):
@@ -7622,17 +7659,17 @@ def hab_all(+ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>, +tb: List<&2, Li
     case 0n:
       hab_zero(p, t, ls)
     case 1n+(+k):
-      +ih = hab_all(ls, gs, tb, p, t, k, s1, v, q2, hal, hlf, hvi, hq, hgc, hgf, hut, hsr, hfw, hrw, hne, hep)
-      hab_walk(ls, ls, gs, tb, p, t, k, s1, v, q2, hal, hlf, ih, ih, hvi, hq, hgc, hgf, hut, hsr, hfw, hrw, hne, hep)
+      +ih = hab_all(ls, gs, tb, p, t, k, s1, q2, hal, hlf, hgl, hq, hgc, hgf, hut, hsr, hfw, hrw, hne, hep)
+      hab_walk(ls, ls, gs, tb, p, t, k, s1, q2, hal, hlf, ih, ih, hgl, hq, hgc, hgf, hut, hsr, hfw, hrw, hne, hep)
 
 def ha_commit(+ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>, +tb: List<&2, List<&2, M.Entry>>,
-  +p: List<&2, M.Entry>, +t: Nat, +s1: M.Host, +v: M.Vote, +q2: M.Host, +hal: S.T(AL(ls, gs)),
-  +hlf: S.T(LFS(ls, gs, tb)), +hvi: S.T(VI(s1, t, v, gs)), +hq: S.T(Bool.not(M.Host.eq(s1, q2))),
+  +p: List<&2, M.Entry>, +t: Nat, +s1: M.Host, +q2: M.Host, +hal: S.T(AL(ls, gs)),
+  +hlf: S.T(LFS(ls, gs, tb)), +hgl: S.T(GL(gs, s1, t)), +hq: S.T(Bool.not(M.Host.eq(s1, q2))),
   +hgc: S.T(GC(gs, q2, t, p)), +hgf: S.T(GFS(gs, gs, tb)), +hut: S.T(S.all_up_to_date(gs)), +hsr: S.T(SR(tb)),
   +hfw: S.T(FWT(tb)), +hrw: S.T(RW(tb, ls)), +hne: S.T(nonempty(p)), +hep: S.T(Nat.is_eq(M.head_epoch(p), t)))
   -> S.T(HA(p, t, ls)):
   ha_of(p, t, maxT(ls), ls,
-    hab_all(ls, gs, tb, p, t, maxT(ls), s1, v, q2, hal, hlf, hvi, hq, hgc, hgf, hut, hsr, hfw, hrw, hne, hep),
+    hab_all(ls, gs, tb, p, t, maxT(ls), s1, q2, hal, hlf, hgl, hq, hgc, hgf, hut, hsr, hfw, hrw, hne, hep),
     bnd_max(ls))
 
 # The law 8 invariant
@@ -8140,3 +8177,331 @@ def f8_node(+self: M.Host, +nd: M.Node, +nd2: M.Node, +gh: M.Ghost, +x1: M.Node,
             nf_grow(M.HB{}, x2, x1, nd, x1, nd2, gs, ls, s1, hs,
               and_l(NF(M.HB{}, x2, x1, nd, gs, ls), NF(M.HC{}, nd, x1, x2, gs, ls), nr)),
             hn)))
+
+# A new vote in the history
+# -------------------------
+# The vote Grant{gv, gu, gc, gvl, gcl}. GOK: if q gave it, q's log lies below
+# the voter's log it names. AOK: if it is h's own vote in term t, it names l.
+
+def GOK(+gv: M.Host, +gvl: List<&2, M.Entry>, +q: M.Host, ndq: M.Node) -> Bool:
+  S.imp(M.Host.eq(gv, q), suf(M.log_of(ndq), gvl))
+
+def GOK3(+gv: M.Host, +gvl: List<&2, M.Entry>, n3: N3) -> Bool:
+  match n3:
+    case N3{+a, +b, +c}:
+      GOK(gv, gvl, M.HA{}, a) && (GOK(gv, gvl, M.HB{}, b) && GOK(gv, gvl, M.HC{}, c))
+
+def gok3_get(+gv: M.Host, +gvl: List<&2, M.Entry>, n3: N3, +q: M.Host, +w: S.T(GOK3(gv, gvl, n3)))
+  -> S.T(GOK(gv, gvl, q, get3(n3, q))):
+  match n3 q:
+    case N3{+a, +b, +c} M.HA{}:
+      and_l(GOK(gv, gvl, M.HA{}, a), GOK(gv, gvl, M.HB{}, b) && GOK(gv, gvl, M.HC{}, c), w)
+    case N3{+a, +b, +c} M.HB{}:
+      and_l(GOK(gv, gvl, M.HB{}, b), GOK(gv, gvl, M.HC{}, c),
+        and_r(GOK(gv, gvl, M.HA{}, a), GOK(gv, gvl, M.HB{}, b) && GOK(gv, gvl, M.HC{}, c), w))
+    case N3{+a, +b, +c} M.HC{}:
+      and_r(GOK(gv, gvl, M.HB{}, b), GOK(gv, gvl, M.HC{}, c),
+        and_r(GOK(gv, gvl, M.HA{}, a), GOK(gv, gvl, M.HB{}, b) && GOK(gv, gvl, M.HC{}, c), w))
+
+# a vote by self, naming self's log
+def gok3_self(+self: M.Host, +nd: M.Node, +x1: M.Node, +x2: M.Node)
+  -> S.T(GOK3(self, M.log_of(nd), place(self, nd, x1, x2))):
+  match self:
+    case M.HA{}:
+      +s = imp_yes(True{}, suf(M.log_of(nd), M.log_of(nd)), suf_refl(M.log_of(nd)))
+      and_i(GOK(M.HA{}, M.log_of(nd), M.HA{}, nd), GOK(M.HA{}, M.log_of(nd), M.HB{}, x1) && GOK(M.HA{}, M.log_of(nd), M.HC{}, x2),
+        s, Unit{})
+    case M.HB{}:
+      +s = imp_yes(True{}, suf(M.log_of(nd), M.log_of(nd)), suf_refl(M.log_of(nd)))
+      and_i(GOK(M.HB{}, M.log_of(nd), M.HA{}, x1), GOK(M.HB{}, M.log_of(nd), M.HB{}, nd) && GOK(M.HB{}, M.log_of(nd), M.HC{}, x2),
+        Unit{}, and_i(GOK(M.HB{}, M.log_of(nd), M.HB{}, nd), GOK(M.HB{}, M.log_of(nd), M.HC{}, x2), s, Unit{}))
+    case M.HC{}:
+      +s = imp_yes(True{}, suf(M.log_of(nd), M.log_of(nd)), suf_refl(M.log_of(nd)))
+      and_i(GOK(M.HC{}, M.log_of(nd), M.HA{}, x1), GOK(M.HC{}, M.log_of(nd), M.HB{}, x2) && GOK(M.HC{}, M.log_of(nd), M.HC{}, nd),
+        Unit{}, and_i(GOK(M.HC{}, M.log_of(nd), M.HB{}, x2), GOK(M.HC{}, M.log_of(nd), M.HC{}, nd), Unit{}, s))
+
+def AOK(+gv: M.Host, +gu: Nat, +gc: M.Host, +gcl: List<&2, M.Entry>, +h: M.Host, +t: Nat, +l: List<&2, M.Entry>) -> Bool:
+  S.imp(M.Host.eq(gv, h) && (Nat.is_eq(gu, t) && M.Host.eq(gc, h)), leq(gcl, l))
+
+def NC(+gv: M.Host, +gu: Nat, +gc: M.Host, +gcl: List<&2, M.Entry>, +h: M.Host, +nd: M.Node) -> Bool:
+  S.imp(M.is_candidate(M.role_of(nd)), AOK(gv, gu, gc, gcl, h, M.term_of(nd), M.log_of(nd)))
+
+def NC3(+gv: M.Host, +gu: Nat, +gc: M.Host, +gcl: List<&2, M.Entry>, n3: N3) -> Bool:
+  match n3:
+    case N3{+a, +b, +c}:
+      NC(gv, gu, gc, gcl, M.HA{}, a) && (NC(gv, gu, gc, gcl, M.HB{}, b) && NC(gv, gu, gc, gcl, M.HC{}, c))
+
+def LAOK(ls: List<&2, M.LeaderRec>, +gv: M.Host, +gu: Nat, +gc: M.Host, +gcl: List<&2, M.Entry>) -> Bool:
+  match ls:
+    case Nil{}:
+      True{}
+    case M.LeaderRec{+c, +u, +w} <> r:
+      AOK(gv, gu, gc, gcl, c, u, w) && LAOK(r, gv, gu, gc, gcl)
+
+def gc_addg(gs: List<&2, M.Grant>, +gv: M.Host, +gu: Nat, +gc: M.Host, +gvl: List<&2, M.Entry>, +gcl: List<&2, M.Entry>,
+  +q: M.Host, +t: Nat, +y: List<&2, M.Entry>, +ndq: M.Node, +hok: S.T(GOK(gv, gvl, q, ndq)),
+  +hs: S.T(suf(y, M.log_of(ndq))), +w: S.T(GC(gs, q, t, y))) -> S.T(GC(M.Grant{gv, gu, gc, gvl, gcl} <> gs, q, t, y)):
+  and_i(S.imp(M.Host.eq(gv, q) && Nat.is_lt(t, gu), suf(y, gvl)), GC(gs, q, t, y),
+    imp_from(M.Host.eq(gv, q) && Nat.is_lt(t, gu), suf(y, gvl),
+      +a => suf_trans(y, M.log_of(ndq), gvl, hs,
+        imp_e(M.Host.eq(gv, q), suf(M.log_of(ndq), gvl), hok, and_l(M.Host.eq(gv, q), Nat.is_lt(t, gu), a)))),
+    w)
+
+def holds_addg(+y: List<&2, M.Entry>, +q: M.Host, +t: Nat, +nd: M.Node, +gs: List<&2, M.Grant>, +gv: M.Host, +gu: Nat,
+  +gc: M.Host, +gvl: List<&2, M.Entry>, +gcl: List<&2, M.Entry>, +hok: S.T(GOK(gv, gvl, q, nd)),
+  +w: S.T(HOLDSn(y, q, t, nd, gs))) -> S.T(HOLDSn(y, q, t, nd, M.Grant{gv, gu, gc, gvl, gcl} <> gs)):
+  +hs = and_l(suf(y, M.log_of(nd)), GC(gs, q, t, y), w)
+  and_i(suf(y, M.log_of(nd)), GC(M.Grant{gv, gu, gc, gvl, gcl} <> gs, q, t, y), hs,
+    gc_addg(gs, gv, gu, gc, gvl, gcl, q, t, y, nd, hok, hs, and_r(suf(y, M.log_of(nd)), GC(gs, q, t, y), w)))
+
+def cf_addg(+c: M.Commit, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +gv: M.Host, +gu: Nat,
+  +gc: M.Host, +gvl: List<&2, M.Entry>, +gcl: List<&2, M.Entry>, +hok: S.T(GOK3(gv, gvl, n3)),
+  +w: S.T(CF(c, n3, gs, ls))) -> S.T(CF(c, n3, M.Grant{gv, gu, gc, gvl, gcl} <> gs, ls)):
+  match c:
+    case M.Commit{+t, k, +p, +q1, +q2}:
+      +gs2 = {M.Grant{gv, gu, gc, gvl, gcl} <> gs : List<&2, M.Grant>}
+      +a = Bool.not(M.Host.eq(q1, q2))
+      +e = (nonempty(p) && Nat.is_eq(M.head_epoch(p), t)) && HA(p, t, ls)
+      +w1 = and_r(a, HOLDSn(p, q1, t, get3(n3, q1), gs) && (HOLDSn(p, q2, t, get3(n3, q2), gs) && e), w)
+      +w2 = and_r(HOLDSn(p, q1, t, get3(n3, q1), gs), HOLDSn(p, q2, t, get3(n3, q2), gs) && e, w1)
+      and_i(a, HOLDSn(p, q1, t, get3(n3, q1), gs2) && (HOLDSn(p, q2, t, get3(n3, q2), gs2) && e),
+        and_l(a, HOLDSn(p, q1, t, get3(n3, q1), gs) && (HOLDSn(p, q2, t, get3(n3, q2), gs) && e), w),
+        and_i(HOLDSn(p, q1, t, get3(n3, q1), gs2), HOLDSn(p, q2, t, get3(n3, q2), gs2) && e,
+          holds_addg(p, q1, t, get3(n3, q1), gs, gv, gu, gc, gvl, gcl, gok3_get(gv, gvl, n3, q1, hok),
+            and_l(HOLDSn(p, q1, t, get3(n3, q1), gs), HOLDSn(p, q2, t, get3(n3, q2), gs) && e, w1)),
+          and_i(HOLDSn(p, q2, t, get3(n3, q2), gs2), e,
+            holds_addg(p, q2, t, get3(n3, q2), gs, gv, gu, gc, gvl, gcl, gok3_get(gv, gvl, n3, q2, hok),
+              and_l(HOLDSn(p, q2, t, get3(n3, q2), gs), e, w2)),
+            and_r(HOLDSn(p, q2, t, get3(n3, q2), gs), e, w2))))
+
+def cfs_addg(cs: List<&2, M.Commit>, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +gv: M.Host,
+  +gu: Nat, +gc: M.Host, +gvl: List<&2, M.Entry>, +gcl: List<&2, M.Entry>, +hok: S.T(GOK3(gv, gvl, n3)),
+  +w: S.T(CFS(cs, n3, gs, ls))) -> S.T(CFS(cs, n3, M.Grant{gv, gu, gc, gvl, gcl} <> gs, ls)):
+  match cs:
+    case Nil{}:
+      Unit{}
+    case +c <> +r:
+      and_i(CF(c, n3, M.Grant{gv, gu, gc, gvl, gcl} <> gs, ls), CFS(r, n3, M.Grant{gv, gu, gc, gvl, gcl} <> gs, ls),
+        cf_addg(c, n3, gs, ls, gv, gu, gc, gvl, gcl, hok, and_l(CF(c, n3, gs, ls), CFS(r, n3, gs, ls), w)),
+        cfs_addg(r, n3, gs, ls, gv, gu, gc, gvl, gcl, hok, and_r(CF(c, n3, gs, ls), CFS(r, n3, gs, ls), w)))
+
+def pfq_addg(+q: M.Host, x: M.Peer, +t: Nat, +el: List<&2, M.Entry>, +ndq: M.Node, +gs: List<&2, M.Grant>,
+  +gv: M.Host, +gu: Nat, +gc: M.Host, +gvl: List<&2, M.Entry>, +gcl: List<&2, M.Entry>,
+  +hok: S.T(GOK(gv, gvl, q, ndq)), +w: S.T(PFq(q, x, t, el, ndq, gs)))
+  -> S.T(PFq(q, x, t, el, ndq, M.Grant{gv, gu, gc, gvl, gcl} <> gs)):
+  match x:
+    case M.Peer{None{}, rs}:
+      Unit{}
+    case M.Peer{Some{+v}, rs}:
+      and_i(Nat.is_le(v, M.len(el)), HOLDSn(M.upto(el, v), q, t, ndq, M.Grant{gv, gu, gc, gvl, gcl} <> gs),
+        and_l(Nat.is_le(v, M.len(el)), HOLDSn(M.upto(el, v), q, t, ndq, gs), w),
+        holds_addg(M.upto(el, v), q, t, ndq, gs, gv, gu, gc, gvl, gcl, hok,
+          and_r(Nat.is_le(v, M.len(el)), HOLDSn(M.upto(el, v), q, t, ndq, gs), w)))
+
+def pp_addg(+h: M.Host, +pa: M.Peer, +pb: M.Peer, +pc: M.Peer, +t: Nat, +el: List<&2, M.Entry>, +y1: M.Node,
+  +y2: M.Node, +gs: List<&2, M.Grant>, +gv: M.Host, +gu: Nat, +gc: M.Host, +gvl: List<&2, M.Entry>,
+  +gcl: List<&2, M.Entry>, +hk1: S.T(GOK(gv, gvl, M.other1(h), y1)), +hk2: S.T(GOK(gv, gvl, M.other2(h), y2)),
+  +w: S.T(PP(h, pa, pb, pc, t, el, y1, y2, gs))) -> S.T(PP(h, pa, pb, pc, t, el, y1, y2, M.Grant{gv, gu, gc, gvl, gcl} <> gs)):
+  match h:
+    case M.HA{}:
+      +gs2 = {M.Grant{gv, gu, gc, gvl, gcl} <> gs : List<&2, M.Grant>}
+      and_i(PFq(M.HB{}, pb, t, el, y1, gs2), PFq(M.HC{}, pc, t, el, y2, gs2),
+        pfq_addg(M.HB{}, pb, t, el, y1, gs, gv, gu, gc, gvl, gcl, hk1, and_l(PFq(M.HB{}, pb, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), w)),
+        pfq_addg(M.HC{}, pc, t, el, y2, gs, gv, gu, gc, gvl, gcl, hk2, and_r(PFq(M.HB{}, pb, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), w)))
+    case M.HB{}:
+      +gs2 = {M.Grant{gv, gu, gc, gvl, gcl} <> gs : List<&2, M.Grant>}
+      and_i(PFq(M.HA{}, pa, t, el, y1, gs2), PFq(M.HC{}, pc, t, el, y2, gs2),
+        pfq_addg(M.HA{}, pa, t, el, y1, gs, gv, gu, gc, gvl, gcl, hk1, and_l(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), w)),
+        pfq_addg(M.HC{}, pc, t, el, y2, gs, gv, gu, gc, gvl, gcl, hk2, and_r(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), w)))
+    case M.HC{}:
+      +gs2 = {M.Grant{gv, gu, gc, gvl, gcl} <> gs : List<&2, M.Grant>}
+      and_i(PFq(M.HA{}, pa, t, el, y1, gs2), PFq(M.HB{}, pb, t, el, y2, gs2),
+        pfq_addg(M.HA{}, pa, t, el, y1, gs, gv, gu, gc, gvl, gcl, hk1, and_l(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HB{}, pb, t, el, y2, gs), w)),
+        pfq_addg(M.HB{}, pb, t, el, y2, gs, gv, gu, gc, gvl, gcl, hk2, and_r(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HB{}, pb, t, el, y2, gs), w)))
+
+def nf_addg(+h: M.Host, nd: M.Node, +y1: M.Node, +y2: M.Node, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +gv: M.Host, +gu: Nat, +gc: M.Host, +gvl: List<&2, M.Entry>, +gcl: List<&2, M.Entry>,
+  +hk1: S.T(GOK(gv, gvl, M.other1(h), y1)), +hk2: S.T(GOK(gv, gvl, M.other2(h), y2)), +hc: S.T(NC(gv, gu, gc, gcl, h, nd)),
+  +w: S.T(NF(h, nd, y1, y2, gs, ls))) -> S.T(NF(h, nd, y1, y2, M.Grant{gv, gu, gc, gvl, gcl} <> gs, ls)):
+  match nd:
+    case M.Node{M.Disk{+t, v, +l}, M.Mem{+r, ld, f, c, +p, e, +pa, +pb, +pc}}:
+      +gs2 = {M.Grant{gv, gu, gc, gvl, gcl} <> gs : List<&2, M.Grant>}
+      +el = M.ext(p, l)
+      +ca = S.imp(M.is_candidate(r), all_own(gs, h, t, l))
+      +cb = S.imp(M.is_candidate(r), all_own(gs2, h, t, l))
+      +la = pend_ep(p, t) && (hasLRw(ls, t, el) && PP(h, pa, pb, pc, t, el, y1, y2, gs))
+      +lb = pend_ep(p, t) && (hasLRw(ls, t, el) && PP(h, pa, pb, pc, t, el, y1, y2, gs2))
+      +wr = and_r(Nat.is_le(M.head_epoch(l), t), S.imp(M.is_leader(r), la) && ca, w)
+      and_i(Nat.is_le(M.head_epoch(l), t), S.imp(M.is_leader(r), lb) && cb, and_l(Nat.is_le(M.head_epoch(l), t), S.imp(M.is_leader(r), la) && ca, w),
+        and_i(S.imp(M.is_leader(r), lb), cb,
+          imp_from(M.is_leader(r), lb,
+            +y => +x = imp_e(M.is_leader(r), la, and_l(S.imp(M.is_leader(r), la), ca, wr), y)
+              +x2 = and_r(pend_ep(p, t), hasLRw(ls, t, el) && PP(h, pa, pb, pc, t, el, y1, y2, gs), x)
+              and_i(pend_ep(p, t), hasLRw(ls, t, el) && PP(h, pa, pb, pc, t, el, y1, y2, gs2),
+                and_l(pend_ep(p, t), hasLRw(ls, t, el) && PP(h, pa, pb, pc, t, el, y1, y2, gs), x),
+                and_i(hasLRw(ls, t, el), PP(h, pa, pb, pc, t, el, y1, y2, gs2),
+                  and_l(hasLRw(ls, t, el), PP(h, pa, pb, pc, t, el, y1, y2, gs), x2),
+                  pp_addg(h, pa, pb, pc, t, el, y1, y2, gs, gv, gu, gc, gvl, gcl, hk1, hk2,
+                    and_r(hasLRw(ls, t, el), PP(h, pa, pb, pc, t, el, y1, y2, gs), x2))))),
+          imp_from(M.is_candidate(r), all_own(gs2, h, t, l),
+            +y => and_i(AOK(gv, gu, gc, gcl, h, t, l), all_own(gs, h, t, l), imp_e(M.is_candidate(r), AOK(gv, gu, gc, gcl, h, t, l), hc, y),
+              imp_e(M.is_candidate(r), all_own(gs, h, t, l), and_r(S.imp(M.is_leader(r), la), ca, wr), y)))))
+
+def nfs_addg(n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +gv: M.Host, +gu: Nat, +gc: M.Host,
+  +gvl: List<&2, M.Entry>, +gcl: List<&2, M.Entry>, +hok: S.T(GOK3(gv, gvl, n3)), +hnc: S.T(NC3(gv, gu, gc, gcl, n3)),
+  +w: S.T(NFS(n3, gs, ls))) -> S.T(NFS(n3, M.Grant{gv, gu, gc, gvl, gcl} <> gs, ls)):
+  match n3:
+    case N3{+a, +b, +c}:
+      +gs2 = {M.Grant{gv, gu, gc, gvl, gcl} <> gs : List<&2, M.Grant>}
+      +ka = GOK(gv, gvl, M.HA{}, a)
+      +kb = GOK(gv, gvl, M.HB{}, b)
+      +kc = GOK(gv, gvl, M.HC{}, c)
+      +ha = and_l(ka, kb && kc, hok)
+      +hb = and_l(kb, kc, and_r(ka, kb && kc, hok))
+      +hc = and_r(kb, kc, and_r(ka, kb && kc, hok))
+      +na = NC(gv, gu, gc, gcl, M.HA{}, a)
+      +nb = NC(gv, gu, gc, gcl, M.HB{}, b)
+      +nc = NC(gv, gu, gc, gcl, M.HC{}, c)
+      +fa = NF(M.HA{}, a, b, c, gs, ls)
+      +fb = NF(M.HB{}, b, a, c, gs, ls)
+      +fc = NF(M.HC{}, c, a, b, gs, ls)
+      and_i(NF(M.HA{}, a, b, c, gs2, ls), NF(M.HB{}, b, a, c, gs2, ls) && NF(M.HC{}, c, a, b, gs2, ls),
+        nf_addg(M.HA{}, a, b, c, gs, ls, gv, gu, gc, gvl, gcl, hb, hc, and_l(na, nb && nc, hnc), and_l(fa, fb && fc, w)),
+        and_i(NF(M.HB{}, b, a, c, gs2, ls), NF(M.HC{}, c, a, b, gs2, ls),
+          nf_addg(M.HB{}, b, a, c, gs, ls, gv, gu, gc, gvl, gcl, ha, hc, and_l(nb, nc, and_r(na, nb && nc, hnc)),
+            and_l(fb, fc, and_r(fa, fb && fc, w))),
+          nf_addg(M.HC{}, c, a, b, gs, ls, gv, gu, gc, gvl, gcl, ha, hb, and_r(nb, nc, and_r(na, nb && nc, hnc)),
+            and_r(fb, fc, and_r(fa, fb && fc, w)))))
+
+def rq_addg(+f: M.Host, +h: M.Host, +asked: Nat, +ok: Bool, +hseq: Nat, +hid: Maybe<&2, Nat>, +n3: N3,
+  +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +gv: M.Host, +gu: Nat, +gc: M.Host, +gvl: List<&2, M.Entry>,
+  +gcl: List<&2, M.Entry>, +hok: S.T(GOK3(gv, gvl, n3)), +w: S.T(RQ(f, h, asked, ok, hseq, hid, n3, gs, ls)))
+  -> S.T(RQ(f, h, asked, ok, hseq, hid, n3, M.Grant{gv, gu, gc, gvl, gcl} <> gs, ls)):
+  +gs2 = {M.Grant{gv, gu, gc, gvl, gcl} <> gs : List<&2, M.Grant>}
+  +lf = M.log_of(get3(n3, f))
+  +z = M.upto(lf, hseq)
+  +a = M.opt_eq(M.head_id(z), hid)
+  +lc = S.imp(ok, hasLR(ls, asked) && LFN(z, asked, get3(n3, h)))
+  +wz = and_r(Nat.is_le(hseq, M.len(lf)), RZ(z, f, h, asked, ok, hid, n3, gs, ls), w)
+  +wz2 = and_r(a, GC(gs, f, asked, z) && lc, wz)
+  and_i(Nat.is_le(hseq, M.len(lf)), RZ(z, f, h, asked, ok, hid, n3, gs2, ls),
+    and_l(Nat.is_le(hseq, M.len(lf)), RZ(z, f, h, asked, ok, hid, n3, gs, ls), w),
+    and_i(a, GC(gs2, f, asked, z) && lc, and_l(a, GC(gs, f, asked, z) && lc, wz),
+      and_i(GC(gs2, f, asked, z), lc,
+        gc_addg(gs, gv, gu, gc, gvl, gcl, f, asked, z, get3(n3, f), gok3_get(gv, gvl, n3, f, hok), suf_upto(lf, hseq),
+          and_l(GC(gs, f, asked, z), lc, wz2)),
+        and_r(GC(gs, f, asked, z), lc, wz2))))
+
+def mf_addg(m: M.Msg, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +gv: M.Host, +gu: Nat,
+  +gc: M.Host, +gvl: List<&2, M.Entry>, +gcl: List<&2, M.Entry>, +hok: S.T(GOK3(gv, gvl, n3)),
+  +w: S.T(MF(m, n3, gs, ls))) -> S.T(MF(m, n3, M.Grant{gv, gu, gc, gvl, gcl} <> gs, ls)):
+  match m:
+    case M.VoteReq{+c, to, +pre, +T, +clog}:
+      imp_from(Bool.not(pre), has_ownc(M.Grant{gv, gu, gc, gvl, gcl} <> gs, c, T, clog),
+        +y => hoc_add(M.Grant{gv, gu, gc, gvl, gcl}, gs, c, T, clog, imp_e(Bool.not(pre), has_ownc(gs, c, T, clog), w, y)))
+    case M.VoteRep{from, to, pre, asked, t, granted, ldr}:
+      Unit{}
+    case M.AppReq{+h, to, +t, prev, pid, +es, +resync, +base}:
+      w
+    case M.AppRep{+f, +h, +asked, rt, +ok, +r, +hseq, +hid}:
+      imp_from(ok || M.is_behind(r), RQ(f, h, asked, ok, hseq, hid, n3, M.Grant{gv, gu, gc, gvl, gcl} <> gs, ls),
+        +y => rq_addg(f, h, asked, ok, hseq, hid, n3, gs, ls, gv, gu, gc, gvl, gcl, hok,
+          imp_e(ok || M.is_behind(r), RQ(f, h, asked, ok, hseq, hid, n3, gs, ls), w, y)))
+
+def mfs_addg(ms: List<&2, M.Msg>, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +gv: M.Host,
+  +gu: Nat, +gc: M.Host, +gvl: List<&2, M.Entry>, +gcl: List<&2, M.Entry>, +hok: S.T(GOK3(gv, gvl, n3)),
+  +w: S.T(MFS(ms, n3, gs, ls))) -> S.T(MFS(ms, n3, M.Grant{gv, gu, gc, gvl, gcl} <> gs, ls)):
+  match ms:
+    case Nil{}:
+      Unit{}
+    case +m <> +r:
+      and_i(MF(m, n3, M.Grant{gv, gu, gc, gvl, gcl} <> gs, ls), MFS(r, n3, M.Grant{gv, gu, gc, gvl, gcl} <> gs, ls),
+        mf_addg(m, n3, gs, ls, gv, gu, gc, gvl, gcl, hok, and_l(MF(m, n3, gs, ls), MFS(r, n3, gs, ls), w)),
+        mfs_addg(r, n3, gs, ls, gv, gu, gc, gvl, gcl, hok, and_r(MF(m, n3, gs, ls), MFS(r, n3, gs, ls), w)))
+
+def lfs_addg(ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>, +tb: List<&2, List<&2, M.Entry>>, +gv: M.Host,
+  +gu: Nat, +gc: M.Host, +gvl: List<&2, M.Entry>, +gcl: List<&2, M.Entry>, +hla: S.T(LAOK(ls, gv, gu, gc, gcl)),
+  +w: S.T(LFS(ls, gs, tb))) -> S.T(LFS(ls, M.Grant{gv, gu, gc, gvl, gcl} <> gs, tb)):
+  match ls:
+    case Nil{}:
+      Unit{}
+    case M.LeaderRec{+c, +u, +w0} <> +r:
+      +gs2 = {M.Grant{gv, gu, gc, gvl, gcl} <> gs : List<&2, M.Grant>}
+      +lf = and_l(LF(M.LeaderRec{c, u, w0}, gs, tb), LFS(r, gs, tb), w)
+      +lf2 = and_r(hl_ok(w0, u), TC(tb, w0) && all_own(gs, c, u, w0), lf)
+      and_i(LF(M.LeaderRec{c, u, w0}, gs2, tb), LFS(r, gs2, tb),
+        and_i(hl_ok(w0, u), TC(tb, w0) && all_own(gs2, c, u, w0), and_l(hl_ok(w0, u), TC(tb, w0) && all_own(gs, c, u, w0), lf),
+          and_i(TC(tb, w0), all_own(gs2, c, u, w0), and_l(TC(tb, w0), all_own(gs, c, u, w0), lf2),
+            and_i(AOK(gv, gu, gc, gcl, c, u, w0), all_own(gs, c, u, w0),
+              and_l(AOK(gv, gu, gc, gcl, c, u, w0), LAOK(r, gv, gu, gc, gcl), hla),
+              and_r(TC(tb, w0), all_own(gs, c, u, w0), lf2)))),
+        lfs_addg(r, gs, tb, gv, gu, gc, gvl, gcl, and_r(AOK(gv, gu, gc, gcl, c, u, w0), LAOK(r, gv, gu, gc, gcl), hla),
+          and_r(LF(M.LeaderRec{c, u, w0}, gs, tb), LFS(r, gs, tb), w)))
+
+# a new vote keeps the invariant
+def f8_addg(+n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, +net: List<&2, M.Msg>, +gv: M.Host, +gu: Nat, +gc: M.Host,
+  +gvl: List<&2, M.Entry>, +gcl: List<&2, M.Entry>, +w: S.T(F8B(n3, gs, ls, cs, tb, net)),
+  +hok: S.T(GOK3(gv, gvl, n3)), +hnc: S.T(NC3(gv, gu, gc, gcl, n3)), +hla: S.T(LAOK(ls, gv, gu, gc, gcl)),
+  +hgf: S.T(GF(M.Grant{gv, gu, gc, gvl, gcl}, M.Grant{gv, gu, gc, gvl, gcl} <> gs, tb)))
+  -> S.T(F8B(n3, M.Grant{gv, gu, gc, gvl, gcl} <> gs, ls, cs, tb, net)):
+  +g = {M.Grant{gv, gu, gc, gvl, gcl} : M.Grant}
+  f8b_mk(n3, g <> gs, ls, cs, tb, net, f8b_tf(n3, gs, ls, cs, tb, net, w),
+    lfs_addg(ls, gs, tb, gv, gu, gc, gvl, gcl, hla, f8b_lfs(n3, gs, ls, cs, tb, net, w)),
+    and_i(GF(g, g <> gs, tb), GFS(gs, g <> gs, tb), hgf, gfs_mono(gs, g, gs, tb, f8b_gfs(n3, gs, ls, cs, tb, net, w))),
+    cfs_addg(cs, n3, gs, ls, gv, gu, gc, gvl, gcl, hok, f8b_cfs(n3, gs, ls, cs, tb, net, w)),
+    nfs_addg(n3, gs, ls, gv, gu, gc, gvl, gcl, hok, hnc, f8b_nfs(n3, gs, ls, cs, tb, net, w)),
+    mfs_addg(net, n3, gs, ls, gv, gu, gc, gvl, gcl, hok, f8b_mfs(n3, gs, ls, cs, tb, net, w)))
+
+# a vote for another laptop is no one's own vote
+def aok_ne(+gv: M.Host, +gu: Nat, +gc: M.Host, +gcl: List<&2, M.Entry>, +h: M.Host, +t: Nat, +l: List<&2, M.Entry>,
+  +hne: S.T(Bool.not(M.Host.eq(gc, gv)))) -> S.T(AOK(gv, gu, gc, gcl, h, t, l)):
+  imp_from(M.Host.eq(gv, h) && (Nat.is_eq(gu, t) && M.Host.eq(gc, h)), leq(gcl, l),
+    +a => Empty.absurd(S.T(leq(gcl, l)),
+      not_e(M.Host.eq(gc, gv), hne,
+        heq_trans(gc, h, gv, and_r(Nat.is_eq(gu, t), M.Host.eq(gc, h), and_r(M.Host.eq(gv, h), Nat.is_eq(gu, t) && M.Host.eq(gc, h), a)),
+          heq_sym(gv, h, and_l(M.Host.eq(gv, h), Nat.is_eq(gu, t) && M.Host.eq(gc, h), a))))))
+
+def nc3_ne(n3: N3, +gv: M.Host, +gu: Nat, +gc: M.Host, +gcl: List<&2, M.Entry>, +hne: S.T(Bool.not(M.Host.eq(gc, gv))))
+  -> S.T(NC3(gv, gu, gc, gcl, n3)):
+  match n3:
+    case N3{+a, +b, +c}:
+      and_i(NC(gv, gu, gc, gcl, M.HA{}, a), NC(gv, gu, gc, gcl, M.HB{}, b) && NC(gv, gu, gc, gcl, M.HC{}, c),
+        imp_yes(M.is_candidate(M.role_of(a)), AOK(gv, gu, gc, gcl, M.HA{}, M.term_of(a), M.log_of(a)),
+          aok_ne(gv, gu, gc, gcl, M.HA{}, M.term_of(a), M.log_of(a), hne)),
+        and_i(NC(gv, gu, gc, gcl, M.HB{}, b), NC(gv, gu, gc, gcl, M.HC{}, c),
+          imp_yes(M.is_candidate(M.role_of(b)), AOK(gv, gu, gc, gcl, M.HB{}, M.term_of(b), M.log_of(b)),
+            aok_ne(gv, gu, gc, gcl, M.HB{}, M.term_of(b), M.log_of(b), hne)),
+          imp_yes(M.is_candidate(M.role_of(c)), AOK(gv, gu, gc, gcl, M.HC{}, M.term_of(c), M.log_of(c)),
+            aok_ne(gv, gu, gc, gcl, M.HC{}, M.term_of(c), M.log_of(c), hne))))
+
+def laok_ne(ls: List<&2, M.LeaderRec>, +gv: M.Host, +gu: Nat, +gc: M.Host, +gcl: List<&2, M.Entry>,
+  +hne: S.T(Bool.not(M.Host.eq(gc, gv)))) -> S.T(LAOK(ls, gv, gu, gc, gcl)):
+  match ls:
+    case Nil{}:
+      Unit{}
+    case M.LeaderRec{+c, +u, +w} <> +r:
+      and_i(AOK(gv, gu, gc, gcl, c, u, w), LAOK(r, gv, gu, gc, gcl), aok_ne(gv, gu, gc, gcl, c, u, w, hne),
+        laok_ne(r, gv, gu, gc, gcl, hne))
+
+# a candidate's own vote in a new term t0+1: no win of its own is in that term
+def laok_new(ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>, +self: M.Host, +t0: Nat, +l: List<&2, M.Entry>,
+  +hal: S.T(AL(ls, gs)), +hgl: S.T(GL(gs, self, t0))) -> S.T(LAOK(ls, self, 1n+t0, self, l)):
+  match ls:
+    case Nil{}:
+      Unit{}
+    case M.LeaderRec{+c, +u, +w} <> +r:
+      +own = and_l(has_grant(gs, c, u, c), has_grant(gs, M.other1(c), u, c) || has_grant(gs, M.other2(c), u, c),
+               and_l(HG(gs, c, u), AL(r, gs), hal))
+      and_i(AOK(self, 1n+t0, self, l, c, u, w), LAOK(r, self, 1n+t0, self, l),
+        imp_from(M.Host.eq(self, c) && (Nat.is_eq(1n+t0, u) && M.Host.eq(self, c)), leq(l, w),
+          +a => Empty.absurd(S.T(leq(l, w)),
+            not_e(Nat.is_le(1n+t0, t0), le_succ_no(t0),
+              gl_le(gs, self, t0, 1n+t0, c, hgl,
+                tr(Nat, k => S.T(has_grant(gs, self, k, c)), u, 1n+t0,
+                  sym(Nat, 1n+t0, u, eq_sound(1n+t0, u, and_l(Nat.is_eq(1n+t0, u), M.Host.eq(self, c),
+                    and_r(M.Host.eq(self, c), Nat.is_eq(1n+t0, u) && M.Host.eq(self, c), a)))),
+                  tr(M.Host, k => S.T(has_grant(gs, k, u, c)), c, self,
+                    sym(M.Host, self, c, heq_sound(self, c, and_l(M.Host.eq(self, c), Nat.is_eq(1n+t0, u) && M.Host.eq(self, c), a))),
+                    own)))))),
+        laok_new(r, gs, self, t0, l, and_r(HG(gs, c, u), AL(r, gs), hal), hgl))
