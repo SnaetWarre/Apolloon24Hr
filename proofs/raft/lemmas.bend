@@ -7361,3 +7361,276 @@ def elect_find(gs1: List<&2, M.Grant>, +gs: List<&2, M.Grant>, +tb: List<&2, Lis
         +y => elect_find(r, gs, tb, ls, q, u, c, p, t, n, W, y, and_r(gch, GC(r, q, t, p), hgc),
           and_r(gfh, GFS(r, gs, tb), hgf), and_r(uth, S.all_up_to_date(r), hut), hao, hlt, hsr, hfw, hrw, hne, hep,
           htw, hab, hwn))
+
+# two voters for c in term u (c itself and g), and two different laptops q1,
+# q2: with three laptops, q1 or q2 is one of the voters
+def voter_g(+gs: List<&2, M.Grant>, +c: M.Host, +g: M.Host, +u: Nat, +q1: M.Host, +q2: M.Host,
+  +hc: S.T(has_grant(gs, c, u, c)), +hg: S.T(has_grant(gs, g, u, c)), +hne: S.T(Bool.not(M.Host.eq(g, c))),
+  +hq: S.T(Bool.not(M.Host.eq(q1, q2)))) -> S.T(has_grant(gs, q1, u, c) || has_grant(gs, q2, u, c)):
+  match c g q1 q2:
+    case M.HA{} M.HA{} M.HA{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HA{}) || has_grant(gs, M.HA{}, u, M.HA{})), hne)
+    case M.HA{} M.HA{} M.HA{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HA{}) || has_grant(gs, M.HB{}, u, M.HA{})), hne)
+    case M.HA{} M.HA{} M.HA{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HA{}) || has_grant(gs, M.HC{}, u, M.HA{})), hne)
+    case M.HA{} M.HA{} M.HB{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HA{}) || has_grant(gs, M.HA{}, u, M.HA{})), hne)
+    case M.HA{} M.HA{} M.HB{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HA{}) || has_grant(gs, M.HB{}, u, M.HA{})), hne)
+    case M.HA{} M.HA{} M.HB{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HA{}) || has_grant(gs, M.HC{}, u, M.HA{})), hne)
+    case M.HA{} M.HA{} M.HC{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HA{}) || has_grant(gs, M.HA{}, u, M.HA{})), hne)
+    case M.HA{} M.HA{} M.HC{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HA{}) || has_grant(gs, M.HB{}, u, M.HA{})), hne)
+    case M.HA{} M.HA{} M.HC{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HA{}) || has_grant(gs, M.HC{}, u, M.HA{})), hne)
+    case M.HA{} M.HB{} M.HA{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HA{}) || has_grant(gs, M.HA{}, u, M.HA{})), hq)
+    case M.HA{} M.HB{} M.HA{} M.HB{}:
+      or_l(has_grant(gs, M.HA{}, u, M.HA{}), has_grant(gs, M.HB{}, u, M.HA{}), hc)
+    case M.HA{} M.HB{} M.HA{} M.HC{}:
+      or_l(has_grant(gs, M.HA{}, u, M.HA{}), has_grant(gs, M.HC{}, u, M.HA{}), hc)
+    case M.HA{} M.HB{} M.HB{} M.HA{}:
+      or_l(has_grant(gs, M.HB{}, u, M.HA{}), has_grant(gs, M.HA{}, u, M.HA{}), hg)
+    case M.HA{} M.HB{} M.HB{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HA{}) || has_grant(gs, M.HB{}, u, M.HA{})), hq)
+    case M.HA{} M.HB{} M.HB{} M.HC{}:
+      or_l(has_grant(gs, M.HB{}, u, M.HA{}), has_grant(gs, M.HC{}, u, M.HA{}), hg)
+    case M.HA{} M.HB{} M.HC{} M.HA{}:
+      or_r(has_grant(gs, M.HC{}, u, M.HA{}), has_grant(gs, M.HA{}, u, M.HA{}), hc)
+    case M.HA{} M.HB{} M.HC{} M.HB{}:
+      or_r(has_grant(gs, M.HC{}, u, M.HA{}), has_grant(gs, M.HB{}, u, M.HA{}), hg)
+    case M.HA{} M.HB{} M.HC{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HA{}) || has_grant(gs, M.HC{}, u, M.HA{})), hq)
+    case M.HA{} M.HC{} M.HA{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HA{}) || has_grant(gs, M.HA{}, u, M.HA{})), hq)
+    case M.HA{} M.HC{} M.HA{} M.HB{}:
+      or_l(has_grant(gs, M.HA{}, u, M.HA{}), has_grant(gs, M.HB{}, u, M.HA{}), hc)
+    case M.HA{} M.HC{} M.HA{} M.HC{}:
+      or_l(has_grant(gs, M.HA{}, u, M.HA{}), has_grant(gs, M.HC{}, u, M.HA{}), hc)
+    case M.HA{} M.HC{} M.HB{} M.HA{}:
+      or_r(has_grant(gs, M.HB{}, u, M.HA{}), has_grant(gs, M.HA{}, u, M.HA{}), hc)
+    case M.HA{} M.HC{} M.HB{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HA{}) || has_grant(gs, M.HB{}, u, M.HA{})), hq)
+    case M.HA{} M.HC{} M.HB{} M.HC{}:
+      or_r(has_grant(gs, M.HB{}, u, M.HA{}), has_grant(gs, M.HC{}, u, M.HA{}), hg)
+    case M.HA{} M.HC{} M.HC{} M.HA{}:
+      or_l(has_grant(gs, M.HC{}, u, M.HA{}), has_grant(gs, M.HA{}, u, M.HA{}), hg)
+    case M.HA{} M.HC{} M.HC{} M.HB{}:
+      or_l(has_grant(gs, M.HC{}, u, M.HA{}), has_grant(gs, M.HB{}, u, M.HA{}), hg)
+    case M.HA{} M.HC{} M.HC{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HA{}) || has_grant(gs, M.HC{}, u, M.HA{})), hq)
+    case M.HB{} M.HA{} M.HA{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HB{}) || has_grant(gs, M.HA{}, u, M.HB{})), hq)
+    case M.HB{} M.HA{} M.HA{} M.HB{}:
+      or_l(has_grant(gs, M.HA{}, u, M.HB{}), has_grant(gs, M.HB{}, u, M.HB{}), hg)
+    case M.HB{} M.HA{} M.HA{} M.HC{}:
+      or_l(has_grant(gs, M.HA{}, u, M.HB{}), has_grant(gs, M.HC{}, u, M.HB{}), hg)
+    case M.HB{} M.HA{} M.HB{} M.HA{}:
+      or_l(has_grant(gs, M.HB{}, u, M.HB{}), has_grant(gs, M.HA{}, u, M.HB{}), hc)
+    case M.HB{} M.HA{} M.HB{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HB{}) || has_grant(gs, M.HB{}, u, M.HB{})), hq)
+    case M.HB{} M.HA{} M.HB{} M.HC{}:
+      or_l(has_grant(gs, M.HB{}, u, M.HB{}), has_grant(gs, M.HC{}, u, M.HB{}), hc)
+    case M.HB{} M.HA{} M.HC{} M.HA{}:
+      or_r(has_grant(gs, M.HC{}, u, M.HB{}), has_grant(gs, M.HA{}, u, M.HB{}), hg)
+    case M.HB{} M.HA{} M.HC{} M.HB{}:
+      or_r(has_grant(gs, M.HC{}, u, M.HB{}), has_grant(gs, M.HB{}, u, M.HB{}), hc)
+    case M.HB{} M.HA{} M.HC{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HB{}) || has_grant(gs, M.HC{}, u, M.HB{})), hq)
+    case M.HB{} M.HB{} M.HA{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HB{}) || has_grant(gs, M.HA{}, u, M.HB{})), hne)
+    case M.HB{} M.HB{} M.HA{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HB{}) || has_grant(gs, M.HB{}, u, M.HB{})), hne)
+    case M.HB{} M.HB{} M.HA{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HB{}) || has_grant(gs, M.HC{}, u, M.HB{})), hne)
+    case M.HB{} M.HB{} M.HB{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HB{}) || has_grant(gs, M.HA{}, u, M.HB{})), hne)
+    case M.HB{} M.HB{} M.HB{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HB{}) || has_grant(gs, M.HB{}, u, M.HB{})), hne)
+    case M.HB{} M.HB{} M.HB{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HB{}) || has_grant(gs, M.HC{}, u, M.HB{})), hne)
+    case M.HB{} M.HB{} M.HC{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HB{}) || has_grant(gs, M.HA{}, u, M.HB{})), hne)
+    case M.HB{} M.HB{} M.HC{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HB{}) || has_grant(gs, M.HB{}, u, M.HB{})), hne)
+    case M.HB{} M.HB{} M.HC{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HB{}) || has_grant(gs, M.HC{}, u, M.HB{})), hne)
+    case M.HB{} M.HC{} M.HA{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HB{}) || has_grant(gs, M.HA{}, u, M.HB{})), hq)
+    case M.HB{} M.HC{} M.HA{} M.HB{}:
+      or_r(has_grant(gs, M.HA{}, u, M.HB{}), has_grant(gs, M.HB{}, u, M.HB{}), hc)
+    case M.HB{} M.HC{} M.HA{} M.HC{}:
+      or_r(has_grant(gs, M.HA{}, u, M.HB{}), has_grant(gs, M.HC{}, u, M.HB{}), hg)
+    case M.HB{} M.HC{} M.HB{} M.HA{}:
+      or_l(has_grant(gs, M.HB{}, u, M.HB{}), has_grant(gs, M.HA{}, u, M.HB{}), hc)
+    case M.HB{} M.HC{} M.HB{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HB{}) || has_grant(gs, M.HB{}, u, M.HB{})), hq)
+    case M.HB{} M.HC{} M.HB{} M.HC{}:
+      or_l(has_grant(gs, M.HB{}, u, M.HB{}), has_grant(gs, M.HC{}, u, M.HB{}), hc)
+    case M.HB{} M.HC{} M.HC{} M.HA{}:
+      or_l(has_grant(gs, M.HC{}, u, M.HB{}), has_grant(gs, M.HA{}, u, M.HB{}), hg)
+    case M.HB{} M.HC{} M.HC{} M.HB{}:
+      or_l(has_grant(gs, M.HC{}, u, M.HB{}), has_grant(gs, M.HB{}, u, M.HB{}), hg)
+    case M.HB{} M.HC{} M.HC{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HB{}) || has_grant(gs, M.HC{}, u, M.HB{})), hq)
+    case M.HC{} M.HA{} M.HA{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HC{}) || has_grant(gs, M.HA{}, u, M.HC{})), hq)
+    case M.HC{} M.HA{} M.HA{} M.HB{}:
+      or_l(has_grant(gs, M.HA{}, u, M.HC{}), has_grant(gs, M.HB{}, u, M.HC{}), hg)
+    case M.HC{} M.HA{} M.HA{} M.HC{}:
+      or_l(has_grant(gs, M.HA{}, u, M.HC{}), has_grant(gs, M.HC{}, u, M.HC{}), hg)
+    case M.HC{} M.HA{} M.HB{} M.HA{}:
+      or_r(has_grant(gs, M.HB{}, u, M.HC{}), has_grant(gs, M.HA{}, u, M.HC{}), hg)
+    case M.HC{} M.HA{} M.HB{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HC{}) || has_grant(gs, M.HB{}, u, M.HC{})), hq)
+    case M.HC{} M.HA{} M.HB{} M.HC{}:
+      or_r(has_grant(gs, M.HB{}, u, M.HC{}), has_grant(gs, M.HC{}, u, M.HC{}), hc)
+    case M.HC{} M.HA{} M.HC{} M.HA{}:
+      or_l(has_grant(gs, M.HC{}, u, M.HC{}), has_grant(gs, M.HA{}, u, M.HC{}), hc)
+    case M.HC{} M.HA{} M.HC{} M.HB{}:
+      or_l(has_grant(gs, M.HC{}, u, M.HC{}), has_grant(gs, M.HB{}, u, M.HC{}), hc)
+    case M.HC{} M.HA{} M.HC{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HC{}) || has_grant(gs, M.HC{}, u, M.HC{})), hq)
+    case M.HC{} M.HB{} M.HA{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HC{}) || has_grant(gs, M.HA{}, u, M.HC{})), hq)
+    case M.HC{} M.HB{} M.HA{} M.HB{}:
+      or_r(has_grant(gs, M.HA{}, u, M.HC{}), has_grant(gs, M.HB{}, u, M.HC{}), hg)
+    case M.HC{} M.HB{} M.HA{} M.HC{}:
+      or_r(has_grant(gs, M.HA{}, u, M.HC{}), has_grant(gs, M.HC{}, u, M.HC{}), hc)
+    case M.HC{} M.HB{} M.HB{} M.HA{}:
+      or_l(has_grant(gs, M.HB{}, u, M.HC{}), has_grant(gs, M.HA{}, u, M.HC{}), hg)
+    case M.HC{} M.HB{} M.HB{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HC{}) || has_grant(gs, M.HB{}, u, M.HC{})), hq)
+    case M.HC{} M.HB{} M.HB{} M.HC{}:
+      or_l(has_grant(gs, M.HB{}, u, M.HC{}), has_grant(gs, M.HC{}, u, M.HC{}), hg)
+    case M.HC{} M.HB{} M.HC{} M.HA{}:
+      or_l(has_grant(gs, M.HC{}, u, M.HC{}), has_grant(gs, M.HA{}, u, M.HC{}), hc)
+    case M.HC{} M.HB{} M.HC{} M.HB{}:
+      or_l(has_grant(gs, M.HC{}, u, M.HC{}), has_grant(gs, M.HB{}, u, M.HC{}), hc)
+    case M.HC{} M.HB{} M.HC{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HC{}) || has_grant(gs, M.HC{}, u, M.HC{})), hq)
+    case M.HC{} M.HC{} M.HA{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HC{}) || has_grant(gs, M.HA{}, u, M.HC{})), hne)
+    case M.HC{} M.HC{} M.HA{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HC{}) || has_grant(gs, M.HB{}, u, M.HC{})), hne)
+    case M.HC{} M.HC{} M.HA{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, u, M.HC{}) || has_grant(gs, M.HC{}, u, M.HC{})), hne)
+    case M.HC{} M.HC{} M.HB{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HC{}) || has_grant(gs, M.HA{}, u, M.HC{})), hne)
+    case M.HC{} M.HC{} M.HB{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HC{}) || has_grant(gs, M.HB{}, u, M.HC{})), hne)
+    case M.HC{} M.HC{} M.HB{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, u, M.HC{}) || has_grant(gs, M.HC{}, u, M.HC{})), hne)
+    case M.HC{} M.HC{} M.HC{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HC{}) || has_grant(gs, M.HA{}, u, M.HC{})), hne)
+    case M.HC{} M.HC{} M.HC{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HC{}) || has_grant(gs, M.HB{}, u, M.HC{})), hne)
+    case M.HC{} M.HC{} M.HC{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HC{}, u, M.HC{}) || has_grant(gs, M.HC{}, u, M.HC{})), hne)
+
+def voter2(+gs: List<&2, M.Grant>, +c: M.Host, +u: Nat, +q1: M.Host, +q2: M.Host, +hg: S.T(HG(gs, c, u)),
+  +hq: S.T(Bool.not(M.Host.eq(q1, q2)))) -> S.T(has_grant(gs, q1, u, c) || has_grant(gs, q2, u, c)):
+  +hc = and_l(has_grant(gs, c, u, c), has_grant(gs, M.other1(c), u, c) || has_grant(gs, M.other2(c), u, c), hg)
+  or_e(has_grant(gs, M.other1(c), u, c), has_grant(gs, M.other2(c), u, c),
+    and_r(has_grant(gs, c, u, c), has_grant(gs, M.other1(c), u, c) || has_grant(gs, M.other2(c), u, c), hg),
+    S.T(has_grant(gs, q1, u, c) || has_grant(gs, q2, u, c)),
+    +y => voter_g(gs, c, M.other1(c), u, q1, q2, hc, y, neq_sym(c, M.other1(c), ne1(c)), hq),
+    +y => voter_g(gs, c, M.other2(c), u, q1, q2, hc, y, neq_sym(c, M.other2(c), ne2(c)), hq))
+
+# Wins, with what they won with
+# -----------------------------
+
+# nil, or a top term below u
+def hl_ok(+w: List<&2, M.Entry>, +u: Nat) -> Bool:
+  nil(w) || Nat.is_lt(M.head_epoch(w), u)
+
+# each win: the log it won with has its top term below the win's term, is a
+# chain of records, and is what the winner's own votes in that term named
+def LF(+l: M.LeaderRec, +gs: List<&2, M.Grant>, +tb: List<&2, List<&2, M.Entry>>) -> Bool:
+  match l:
+    case M.LeaderRec{+c, +u, +w}:
+      hl_ok(w, u) && (TC(tb, w) && all_own(gs, c, u, w))
+
+def LFS(ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>, +tb: List<&2, List<&2, M.Entry>>) -> Bool:
+  match ls:
+    case Nil{}:
+      True{}
+    case +l <> r:
+      LF(l, gs, tb) && LFS(r, gs, tb)
+
+def nil_le(w: List<&2, M.Entry>, n: Nat, h: S.T(nil(w))) -> S.T(Nat.is_le(M.head_epoch(w), n)):
+  match w:
+    case Nil{}:
+      le_zero(n)
+    case x <> r:
+      Empty.absurd(S.T(Nat.is_le(M.head_epoch(x <> r), n)), h)
+
+def hl_n(+w: List<&2, M.Entry>, +u: Nat, +n: Nat, h: S.T(hl_ok(w, u)), +hu: S.T(Nat.is_le(u, 1n+n)))
+  -> S.T(Nat.is_le(M.head_epoch(w), n)):
+  or_e(nil(w), Nat.is_lt(M.head_epoch(w), u), h, S.T(Nat.is_le(M.head_epoch(w), n)),
+    +a => nil_le(w, n, a),
+    +a => lt_s_le(M.head_epoch(w), n, lt_le_trans(M.head_epoch(w), u, 1n+n, a, hu)))
+
+# A new commit: every win above t holds p, by induction on the win's term.
+# The committing leader s1 gave no vote above t; q2's votes above t hold p.
+def hab_walk(ls1: List<&2, M.LeaderRec>, +ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>,
+  +tb: List<&2, List<&2, M.Entry>>, +p: List<&2, M.Entry>, +t: Nat, +n: Nat, +s1: M.Host, +v: M.Vote, +q2: M.Host,
+  +hal: S.T(AL(ls1, gs)), +hlf: S.T(LFS(ls1, gs, tb)), +hb1: S.T(HAb(p, t, n, ls1)), +hab: S.T(HAb(p, t, n, ls)),
+  +hvi: S.T(VI(s1, t, v, gs)), +hq: S.T(Bool.not(M.Host.eq(s1, q2))), +hgc: S.T(GC(gs, q2, t, p)),
+  +hgf: S.T(GFS(gs, gs, tb)), +hut: S.T(S.all_up_to_date(gs)), +hsr: S.T(SR(tb)), +hfw: S.T(FWT(tb)),
+  +hrw: S.T(RW(tb, ls)), +hne: S.T(nonempty(p)), +hep: S.T(Nat.is_eq(M.head_epoch(p), t)))
+  -> S.T(HAb(p, t, 1n+n, ls1)):
+  match ls1:
+    case Nil{}:
+      Unit{}
+    case M.LeaderRec{+c, +u, +w} <> +r:
+      +c1 = Nat.is_lt(t, u) && Nat.is_le(u, 1n+n)
+      +c0 = Nat.is_lt(t, u) && Nat.is_le(u, n)
+      +lf = and_l(LF(M.LeaderRec{c, u, w}, gs, tb), LFS(r, gs, tb), hlf)
+      +hg = and_l(HG(gs, c, u), AL(r, gs), hal)
+      and_i(S.imp(c1, suf(p, w)), HAb(p, t, 1n+n, r),
+        imp_from(c1, suf(p, w),
+          +y => bool_case(Nat.is_le(u, n), z => S.T(suf(p, w)),
+            +a => imp_e(c0, suf(p, w), and_l(S.imp(c0, suf(p, w)), HAb(p, t, n, r), hb1),
+              and_i(Nat.is_lt(t, u), Nat.is_le(u, n), and_l(Nat.is_lt(t, u), Nat.is_le(u, 1n+n), y), a)),
+            +a => or_e(has_grant(gs, s1, u, c), has_grant(gs, q2, u, c), voter2(gs, c, u, s1, q2, hg, hq),
+              S.T(suf(p, w)),
+              +b => Empty.absurd(S.T(suf(p, w)),
+                not_e(Nat.is_lt(t, u), le_nlt(u, t, vi_le(gs, s1, t, v, u, c, hvi, b)),
+                  and_l(Nat.is_lt(t, u), Nat.is_le(u, 1n+n), y))),
+              +b => elect_find(gs, gs, tb, ls, q2, u, c, p, t, n, w, b, hgc, hgf, hut,
+                and_r(TC(tb, w), all_own(gs, c, u, w), and_r(hl_ok(w, u), TC(tb, w) && all_own(gs, c, u, w), lf)),
+                and_l(Nat.is_lt(t, u), Nat.is_le(u, 1n+n), y), hsr, hfw, hrw, hne, hep,
+                and_l(TC(tb, w), all_own(gs, c, u, w), and_r(hl_ok(w, u), TC(tb, w) && all_own(gs, c, u, w), lf)),
+                hab,
+                hl_n(w, u, n, and_l(hl_ok(w, u), TC(tb, w) && all_own(gs, c, u, w), lf),
+                  and_r(Nat.is_lt(t, u), Nat.is_le(u, 1n+n), y)))))),
+        hab_walk(r, ls, gs, tb, p, t, n, s1, v, q2, and_r(HG(gs, c, u), AL(r, gs), hal),
+          and_r(LF(M.LeaderRec{c, u, w}, gs, tb), LFS(r, gs, tb), hlf), and_r(S.imp(c0, suf(p, w)), HAb(p, t, n, r), hb1),
+          hab, hvi, hq, hgc, hgf, hut, hsr, hfw, hrw, hne, hep))
+
+def hab_all(+ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>, +tb: List<&2, List<&2, M.Entry>>,
+  +p: List<&2, M.Entry>, +t: Nat, n: Nat, +s1: M.Host, +v: M.Vote, +q2: M.Host, +hal: S.T(AL(ls, gs)),
+  +hlf: S.T(LFS(ls, gs, tb)), +hvi: S.T(VI(s1, t, v, gs)), +hq: S.T(Bool.not(M.Host.eq(s1, q2))),
+  +hgc: S.T(GC(gs, q2, t, p)), +hgf: S.T(GFS(gs, gs, tb)), +hut: S.T(S.all_up_to_date(gs)), +hsr: S.T(SR(tb)),
+  +hfw: S.T(FWT(tb)), +hrw: S.T(RW(tb, ls)), +hne: S.T(nonempty(p)), +hep: S.T(Nat.is_eq(M.head_epoch(p), t)))
+  -> S.T(HAb(p, t, n, ls)):
+  match n:
+    case 0n:
+      hab_zero(p, t, ls)
+    case 1n+(+k):
+      +ih = hab_all(ls, gs, tb, p, t, k, s1, v, q2, hal, hlf, hvi, hq, hgc, hgf, hut, hsr, hfw, hrw, hne, hep)
+      hab_walk(ls, ls, gs, tb, p, t, k, s1, v, q2, hal, hlf, ih, ih, hvi, hq, hgc, hgf, hut, hsr, hfw, hrw, hne, hep)
+
+def ha_commit(+ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>, +tb: List<&2, List<&2, M.Entry>>,
+  +p: List<&2, M.Entry>, +t: Nat, +s1: M.Host, +v: M.Vote, +q2: M.Host, +hal: S.T(AL(ls, gs)),
+  +hlf: S.T(LFS(ls, gs, tb)), +hvi: S.T(VI(s1, t, v, gs)), +hq: S.T(Bool.not(M.Host.eq(s1, q2))),
+  +hgc: S.T(GC(gs, q2, t, p)), +hgf: S.T(GFS(gs, gs, tb)), +hut: S.T(S.all_up_to_date(gs)), +hsr: S.T(SR(tb)),
+  +hfw: S.T(FWT(tb)), +hrw: S.T(RW(tb, ls)), +hne: S.T(nonempty(p)), +hep: S.T(Nat.is_eq(M.head_epoch(p), t)))
+  -> S.T(HA(p, t, ls)):
+  ha_of(p, t, maxT(ls), ls,
+    hab_all(ls, gs, tb, p, t, maxT(ls), s1, v, q2, hal, hlf, hvi, hq, hgc, hgf, hut, hsr, hfw, hrw, hne, hep),
+    bnd_max(ls))
