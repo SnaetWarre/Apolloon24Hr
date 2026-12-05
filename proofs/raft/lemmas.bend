@@ -6562,3 +6562,465 @@ def l7_final(+s: M.St, +h1: M.Host, +h2: M.Host, +w: S.T(INV267(s)))
   +w7 = and_r(INV26(s), INV7(s), w)
   l7_logs(gtb(M.gh_of(s)), M.log_of(M.get(s, h1)), M.log_of(M.get(s, h2)), inv7_tc(s, h1, w7), inv7_tc(s, h2, w7),
     inv7_tu(s, w7))
+
+# Law 8: no committed entry is ever lost
+# ======================================
+# A commit records the committed prefix P of the leader's log, its term t,
+# and the two laptops q1, q2 the leader counted. The invariant:
+# - P lies below the top of q1's and q2's logs, and every vote q1 or q2 gave
+#   in a term above t was given with P below the voter's log;
+# - every election win of a term above t holds P (the law);
+# - a leader's progress for a follower names a seq up to which the follower's
+#   log is the leader's (with the same fact about the follower's later votes),
+#   and so do the append answers on the network;
+# - the table's records keep their terms in order down the log, two records
+#   of one term lie one below the other, and every record lies above the log
+#   its term's winner won with;
+# - every vote names the candidate's log as the candidate's own vote did, and
+#   a candidate's own votes in its term name its log.
+# A new win in a term above t had two voters, and with three laptops one of
+# them is q1 or q2; that voter's log held P, and the winner's log was at
+# least as up to date. Same top term: the winner's log lies above the
+# voter's. Higher top term T: the winner's log lies above the log T's winner
+# won with, which holds P. A new commit's P is held by q2 the same way, and
+# every win above t holds it by induction on the term.
+
+# Lists: a log below another
+# --------------------------
+
+def suf_nil(l: List<&2, M.Entry>) -> S.T(suf([], l)):
+  match l:
+    case Nil{}:
+      Unit{}
+    case +y <> +r:
+      or_r(leq([], y <> r), suf([], r), suf_nil(r))
+
+def suf_trans(+x: List<&2, M.Entry>, +y: List<&2, M.Entry>, z: List<&2, M.Entry>,
+  +hxy: S.T(suf(x, y)), hyz: S.T(suf(y, z))) -> S.T(suf(x, z)):
+  match z:
+    case Nil{}:
+      tr(List<&2, M.Entry>, k => S.T(suf(x, k)), y, [], leq_sound(y, [], hyz), hxy)
+    case +a <> +r:
+      or_e(leq(y, a <> r), suf(y, r), hyz, S.T(suf(x, a <> r)),
+        +e => tr(List<&2, M.Entry>, k => S.T(suf(x, k)), y, a <> r, leq_sound(y, a <> r, e), hxy),
+        +e => suf_cons(x, a, r, suf_trans(x, y, r, hxy, e)))
+
+def suf_upto(l: List<&2, M.Entry>, +q: Nat) -> S.T(suf(M.upto(l, q), l)):
+  match l:
+    case Nil{}:
+      Unit{}
+    case +x <> +r:
+      pick_case(List<&2, M.Entry>, z => S.T(suf(z, x <> r)), Nat.is_le(1n+M.len(r), q), x <> r, M.upto(r, q),
+        +y => suf_refl(x <> r),
+        +y => suf_cons(M.upto(r, q), x, r, suf_upto(r, q)))
+
+def suf_ext(p: Maybe<&2, M.Entry>, +l: List<&2, M.Entry>) -> S.T(suf(l, M.ext(p, l))):
+  match p:
+    case None{}:
+      suf_refl(l)
+    case Some{+e}:
+      suf_cons(l, e, l, suf_refl(l))
+
+def suf_app(a: List<&2, M.Entry>, +b: List<&2, M.Entry>) -> S.T(suf(b, M.app(a, b))):
+  match a:
+    case Nil{}:
+      suf_refl(b)
+    case +x <> +r:
+      suf_cons(b, x, M.app(r, b), suf_app(r, b))
+
+# z below l: l up to z's length is z
+def suf_upto_eq(+z: List<&2, M.Entry>, l: List<&2, M.Entry>, +w: S.T(suf(z, l)))
+  -> {M.upto(l, M.len(z)) == z : List<&2, M.Entry>}:
+  match l:
+    case Nil{}:
+      sym(List<&2, M.Entry>, z, [], leq_sound(z, [], w))
+    case +y <> +r:
+      or_e(leq(z, y <> r), suf(z, r), w, {M.upto(y <> r, M.len(z)) == z : List<&2, M.Entry>},
+        +e => tr(List<&2, M.Entry>, k => {M.upto(y <> r, M.len(k)) == k : List<&2, M.Entry>}, y <> r, z,
+                sym(List<&2, M.Entry>, z, y <> r, leq_sound(z, y <> r, e)),
+                upto_all(y <> r, 1n+M.len(r), le_refl(1n+M.len(r)))),
+        +e => tr(Bool, k => {Bool.pick(List<&2, M.Entry>, k, y <> r, M.upto(r, M.len(z))) == z : List<&2, M.Entry>},
+                False{}, Nat.is_le(1n+M.len(r), M.len(z)),
+                f_eq(Nat.is_le(1n+M.len(r), M.len(z)), le_nle_succ(M.len(z), M.len(r), suf_len(z, r, e))),
+                suf_upto_eq(z, r, e)))
+
+# a below b: b and a agree up to any seq in a
+def upto_suf(+a: List<&2, M.Entry>, b: List<&2, M.Entry>, +m: Nat, +w: S.T(suf(a, b)), +hm: S.T(Nat.is_le(m, M.len(a))))
+  -> {M.upto(b, m) == M.upto(a, m) : List<&2, M.Entry>}:
+  match b:
+    case Nil{}:
+      tr(List<&2, M.Entry>, k => {M.upto([], m) == M.upto(k, m) : List<&2, M.Entry>}, [], a,
+        sym(List<&2, M.Entry>, a, [], leq_sound(a, [], w)), {==})
+    case +y <> +r:
+      or_e(leq(a, y <> r), suf(a, r), w, {M.upto(y <> r, m) == M.upto(a, m) : List<&2, M.Entry>},
+        +e => tr(List<&2, M.Entry>, k => {M.upto(y <> r, m) == M.upto(k, m) : List<&2, M.Entry>}, y <> r, a,
+                sym(List<&2, M.Entry>, a, y <> r, leq_sound(a, y <> r, e)), {==}),
+        +e => tr(Bool, k => {Bool.pick(List<&2, M.Entry>, k, y <> r, M.upto(r, m)) == M.upto(a, m) : List<&2, M.Entry>},
+                False{}, Nat.is_le(1n+M.len(r), m),
+                f_eq(Nat.is_le(1n+M.len(r), m),
+                  le_nle_succ(m, M.len(r), le_trans(m, M.len(a), M.len(r), hm, suf_len(a, r, e)))),
+                upto_suf(a, r, m, e, hm)))
+
+def nonempty(l: List<&2, M.Entry>) -> Bool:
+  match l:
+    case Nil{}:
+      False{}
+    case x <> r:
+      True{}
+
+def nil(l: List<&2, M.Entry>) -> Bool:
+  match l:
+    case Nil{}:
+      True{}
+    case x <> r:
+      False{}
+
+# a non-empty list below l: l is not empty
+def suf_ne(+p: List<&2, M.Entry>, l: List<&2, M.Entry>, w: S.T(suf(p, l)), +hn: S.T(nonempty(p)))
+  -> S.T(nonempty(l)):
+  match l:
+    case Nil{}:
+      tr(List<&2, M.Entry>, k => S.T(nonempty(k)), p, [], leq_sound(p, [], w), hn)
+    case y <> r:
+      Unit{}
+
+# Terms in order down a log
+# -------------------------
+
+def sorted(l: List<&2, M.Entry>) -> Bool:
+  match l:
+    case Nil{}:
+      True{}
+    case M.Entry{+e, i, k} <> +r:
+      Nat.is_le(M.head_epoch(r), e) && sorted(r)
+
+def suf_he(+p: List<&2, M.Entry>, l: List<&2, M.Entry>, +w: S.T(suf(p, l)), +hs: S.T(sorted(l)))
+  -> S.T(Nat.is_le(M.head_epoch(p), M.head_epoch(l))):
+  match l:
+    case Nil{}:
+      tr(List<&2, M.Entry>, k => S.T(Nat.is_le(M.head_epoch(k), 0n)), [], p,
+        sym(List<&2, M.Entry>, p, [], leq_sound(p, [], w)), Unit{})
+    case M.Entry{+e, +i, +k} <> +r:
+      or_e(leq(p, M.Entry{e, i, k} <> r), suf(p, r), w, S.T(Nat.is_le(M.head_epoch(p), e)),
+        +y => tr(List<&2, M.Entry>, z => S.T(Nat.is_le(M.head_epoch(z), e)), M.Entry{e, i, k} <> r, p,
+                sym(List<&2, M.Entry>, p, M.Entry{e, i, k} <> r, leq_sound(p, M.Entry{e, i, k} <> r, y)), le_refl(e)),
+        +y => le_trans(M.head_epoch(p), M.head_epoch(r), e,
+                suf_he(p, r, y, and_r(Nat.is_le(M.head_epoch(r), e), sorted(r), hs)),
+                and_l(Nat.is_le(M.head_epoch(r), e), sorted(r), hs)))
+
+def SR(tb: List<&2, List<&2, M.Entry>>) -> Bool:
+  match tb:
+    case Nil{}:
+      True{}
+    case +x <> r:
+      sorted(x) && SR(r)
+
+def sr_get(tb: List<&2, List<&2, M.Entry>>, i: Nat, +w: S.T(SR(tb))) -> S.T(sorted(tget(tb, i))):
+  match tb i:
+    case Nil{} j:
+      Unit{}
+    case +x <> +r 0n:
+      and_l(sorted(x), SR(r), w)
+    case +x <> +r 1n+j:
+      sr_get(r, j, and_r(sorted(x), SR(r), w))
+
+def sr_add(tb: List<&2, List<&2, M.Entry>>, +z: List<&2, M.Entry>, +w: S.T(SR(tb)), h: S.T(sorted(z)))
+  -> S.T(SR(M.tadd(tb, z))):
+  match tb:
+    case Nil{}:
+      and_i(sorted(z), True{}, h, Unit{})
+    case +x <> +r:
+      and_i(sorted(x), SR(M.tadd(r, z)), and_l(sorted(x), SR(r), w), sr_add(r, z, and_r(sorted(x), SR(r), w), h))
+
+# a non-empty chain of records is the record of its top entry
+def rec_eq(+tb: List<&2, List<&2, M.Entry>>, +x: M.Entry, +r: List<&2, M.Entry>, w: S.T(TC(tb, x <> r)))
+  -> {x <> r == tget(tb, eid(x)) : List<&2, M.Entry>}:
+  leq_sound(x <> r, tget(tb, eid(x)), and_l(leq(x <> r, tget(tb, eid(x))), TC(tb, r), w))
+
+def tc_sorted(+tb: List<&2, List<&2, M.Entry>>, l: List<&2, M.Entry>, ht: S.T(TC(tb, l)), +hs: S.T(SR(tb)))
+  -> S.T(sorted(l)):
+  match l:
+    case Nil{}:
+      Unit{}
+    case +x <> +r:
+      tr(List<&2, M.Entry>, z => S.T(sorted(z)), tget(tb, eid(x)), x <> r,
+        sym(List<&2, M.Entry>, x <> r, tget(tb, eid(x)), rec_eq(tb, x, r, ht)), sr_get(tb, eid(x), hs))
+
+# Two records of one term: the shorter lies below the longer
+# ----------------------------------------------------------
+
+def fwr(+x: List<&2, M.Entry>, +y: List<&2, M.Entry>) -> Bool:
+  S.imp(Nat.is_eq(M.head_epoch(x), M.head_epoch(y)) && Nat.is_le(M.len(x), M.len(y)), suf(x, y))
+
+def FWA(+x: List<&2, M.Entry>, tb: List<&2, List<&2, M.Entry>>) -> Bool:
+  match tb:
+    case Nil{}:
+      True{}
+    case +y <> r:
+      fwr(x, y) && FWA(x, r)
+
+def FWZ(tb: List<&2, List<&2, M.Entry>>, +z: List<&2, M.Entry>) -> Bool:
+  match tb:
+    case Nil{}:
+      True{}
+    case +x <> r:
+      fwr(x, z) && FWZ(r, z)
+
+def FW2(tb1: List<&2, List<&2, M.Entry>>, +tb: List<&2, List<&2, M.Entry>>) -> Bool:
+  match tb1:
+    case Nil{}:
+      True{}
+    case +x <> r:
+      FWA(x, tb) && FW2(r, tb)
+
+def FWT(+tb: List<&2, List<&2, M.Entry>>) -> Bool:
+  FW2(tb, tb)
+
+def fwr_nil_l(+y: List<&2, M.Entry>) -> S.T(fwr([], y)):
+  imp_yes(Nat.is_eq(0n, M.head_epoch(y)) && Nat.is_le(0n, M.len(y)), suf([], y), suf_nil(y))
+
+def fwr_nil_r(x: List<&2, M.Entry>) -> S.T(fwr(x, [])):
+  match x:
+    case Nil{}:
+      Unit{}
+    case +a <> +b:
+      imp_from(Nat.is_eq(M.head_epoch(a <> b), 0n) && Nat.is_le(1n+M.len(b), 0n), suf(a <> b, []),
+        +y => Empty.absurd(S.T(suf(a <> b, [])), and_r(Nat.is_eq(M.head_epoch(a <> b), 0n), Nat.is_le(1n+M.len(b), 0n), y)))
+
+def fwa_nil(tb: List<&2, List<&2, M.Entry>>) -> S.T(FWA([], tb)):
+  match tb:
+    case Nil{}:
+      Unit{}
+    case +y <> +r:
+      and_i(fwr([], y), FWA([], r), fwr_nil_l(y), fwa_nil(r))
+
+def fwa_get(+x: List<&2, M.Entry>, tb: List<&2, List<&2, M.Entry>>, j: Nat, +w: S.T(FWA(x, tb)))
+  -> S.T(fwr(x, tget(tb, j))):
+  match tb j:
+    case Nil{} k:
+      fwr_nil_r(x)
+    case +y <> +r 0n:
+      and_l(fwr(x, y), FWA(x, r), w)
+    case +y <> +r 1n+k:
+      fwa_get(x, r, k, and_r(fwr(x, y), FWA(x, r), w))
+
+def fw2_get(tb1: List<&2, List<&2, M.Entry>>, +tb: List<&2, List<&2, M.Entry>>, i: Nat, +w: S.T(FW2(tb1, tb)))
+  -> S.T(FWA(tget(tb1, i), tb)):
+  match tb1 i:
+    case Nil{} j:
+      fwa_nil(tb)
+    case +x <> +r 0n:
+      and_l(FWA(x, tb), FW2(r, tb), w)
+    case +x <> +r 1n+j:
+      fw2_get(r, tb, j, and_r(FWA(x, tb), FW2(r, tb), w))
+
+def fw_get(+tb: List<&2, List<&2, M.Entry>>, +i: Nat, +j: Nat, +w: S.T(FWT(tb)))
+  -> S.T(fwr(tget(tb, i), tget(tb, j))):
+  fwa_get(tget(tb, i), tb, j, fw2_get(tb, tb, i, w))
+
+def fwa_add(+x: List<&2, M.Entry>, tb: List<&2, List<&2, M.Entry>>, +z: List<&2, M.Entry>,
+  +w: S.T(FWA(x, tb)), h: S.T(fwr(x, z))) -> S.T(FWA(x, M.tadd(tb, z))):
+  match tb:
+    case Nil{}:
+      and_i(fwr(x, z), True{}, h, Unit{})
+    case +y <> +r:
+      and_i(fwr(x, y), FWA(x, M.tadd(r, z)), and_l(fwr(x, y), FWA(x, r), w),
+        fwa_add(x, r, z, and_r(fwr(x, y), FWA(x, r), w), h))
+
+def fw2_addl(tb1: List<&2, List<&2, M.Entry>>, +tb: List<&2, List<&2, M.Entry>>, +z: List<&2, M.Entry>,
+  +w: S.T(FW2(tb1, tb)), h: S.T(FWA(z, tb))) -> S.T(FW2(M.tadd(tb1, z), tb)):
+  match tb1:
+    case Nil{}:
+      and_i(FWA(z, tb), True{}, h, Unit{})
+    case +x <> +r:
+      and_i(FWA(x, tb), FW2(M.tadd(r, z), tb), and_l(FWA(x, tb), FW2(r, tb), w),
+        fw2_addl(r, tb, z, and_r(FWA(x, tb), FW2(r, tb), w), h))
+
+def fw2_addr(tb1: List<&2, List<&2, M.Entry>>, +tb: List<&2, List<&2, M.Entry>>, +z: List<&2, M.Entry>,
+  +w: S.T(FW2(tb1, tb)), +h: S.T(FWZ(tb1, z))) -> S.T(FW2(tb1, M.tadd(tb, z))):
+  match tb1:
+    case Nil{}:
+      Unit{}
+    case +x <> +r:
+      and_i(FWA(x, M.tadd(tb, z)), FW2(r, M.tadd(tb, z)),
+        fwa_add(x, tb, z, and_l(FWA(x, tb), FW2(r, tb), w), and_l(fwr(x, z), FWZ(r, z), h)),
+        fw2_addr(r, tb, z, and_r(FWA(x, tb), FW2(r, tb), w), and_r(fwr(x, z), FWZ(r, z), h)))
+
+# a new record e on top of base, when every record of e's term lies below base
+def fwz_ch(tb: List<&2, List<&2, M.Entry>>, +e: M.Entry, +base: List<&2, M.Entry>,
+  +w: S.T(CHt(tb, M.head_epoch(e <> base), base))) -> S.T(FWZ(tb, e <> base)):
+  match tb:
+    case Nil{}:
+      Unit{}
+    case +x <> +r:
+      +c = Nat.is_eq(M.head_epoch(x), M.head_epoch(e <> base))
+      and_i(fwr(x, e <> base), FWZ(r, e <> base),
+        imp_from(c && Nat.is_le(M.len(x), 1n+M.len(base)), suf(x, e <> base),
+          +y => suf_cons(x, e, base, imp_e(c, suf(x, base),
+            and_l(S.imp(c, suf(x, base)), CHt(r, M.head_epoch(e <> base), base), w),
+            and_l(c, Nat.is_le(M.len(x), 1n+M.len(base)), y)))),
+        fwz_ch(r, e, base, and_r(S.imp(c, suf(x, base)), CHt(r, M.head_epoch(e <> base), base), w)))
+
+def fwa_ch(tb: List<&2, List<&2, M.Entry>>, +e: M.Entry, +base: List<&2, M.Entry>,
+  +w: S.T(CHt(tb, M.head_epoch(e <> base), base))) -> S.T(FWA(e <> base, tb)):
+  match tb:
+    case Nil{}:
+      Unit{}
+    case +y <> +r:
+      +c = Nat.is_eq(M.head_epoch(y), M.head_epoch(e <> base))
+      +d = Nat.is_eq(M.head_epoch(e <> base), M.head_epoch(y))
+      and_i(fwr(e <> base, y), FWA(e <> base, r),
+        imp_from(d && Nat.is_le(1n+M.len(base), M.len(y)), suf(e <> base, y),
+          +h => Empty.absurd(S.T(suf(e <> base, y)),
+            not_e(Nat.is_le(1n+M.len(base), M.len(base)), le_succ_no(M.len(base)),
+              le_trans(1n+M.len(base), M.len(y), M.len(base), and_r(d, Nat.is_le(1n+M.len(base), M.len(y)), h),
+                suf_len(y, base, imp_e(c, suf(y, base),
+                  and_l(S.imp(c, suf(y, base)), CHt(r, M.head_epoch(e <> base), base), w),
+                  eq_sym(M.head_epoch(e <> base), M.head_epoch(y), and_l(d, Nat.is_le(1n+M.len(base), M.len(y)), h)))))))),
+        fwa_ch(r, e, base, and_r(S.imp(c, suf(y, base)), CHt(r, M.head_epoch(e <> base), base), w)))
+
+def fw_add(+tb: List<&2, List<&2, M.Entry>>, +e: M.Entry, +base: List<&2, M.Entry>, +w: S.T(FWT(tb)),
+  +hc: S.T(CHt(tb, M.head_epoch(e <> base), base))) -> S.T(FWT(M.tadd(tb, e <> base))):
+  fw2_addl(tb, M.tadd(tb, e <> base), e <> base, fw2_addr(tb, tb, e <> base, w, fwz_ch(tb, e, base, hc)),
+    fwa_add(e <> base, tb, e <> base, fwa_ch(tb, e, base, hc),
+      imp_yes(Nat.is_eq(M.head_epoch(e <> base), M.head_epoch(e <> base)) && Nat.is_le(1n+M.len(base), 1n+M.len(base)),
+        suf(e <> base, e <> base), suf_refl(e <> base))))
+
+# Every record lies above the log its term's winner won with
+# ----------------------------------------------------------
+
+def hasLRw(ls: List<&2, M.LeaderRec>, +u: Nat, +x: List<&2, M.Entry>) -> Bool:
+  match ls:
+    case Nil{}:
+      False{}
+    case M.LeaderRec{h, +t, +w} <> r:
+      (Nat.is_eq(t, u) && suf(w, x)) || hasLRw(r, u, x)
+
+def RW(tb: List<&2, List<&2, M.Entry>>, +ls: List<&2, M.LeaderRec>) -> Bool:
+  match tb:
+    case Nil{}:
+      True{}
+    case +x <> r:
+      hasLRw(ls, M.head_epoch(x), x) && RW(r, ls)
+
+def hlw_suf(ls: List<&2, M.LeaderRec>, +u: Nat, +x: List<&2, M.Entry>, +y: List<&2, M.Entry>,
+  w: S.T(hasLRw(ls, u, x)), +h: S.T(suf(x, y))) -> S.T(hasLRw(ls, u, y)):
+  match ls:
+    case Nil{}:
+      w
+    case M.LeaderRec{g, +t, +wl} <> +r:
+      or_e(Nat.is_eq(t, u) && suf(wl, x), hasLRw(r, u, x), w, S.T((Nat.is_eq(t, u) && suf(wl, y)) || hasLRw(r, u, y)),
+        +a => or_l(Nat.is_eq(t, u) && suf(wl, y), hasLRw(r, u, y),
+          and_i(Nat.is_eq(t, u), suf(wl, y), and_l(Nat.is_eq(t, u), suf(wl, x), a),
+            suf_trans(wl, x, y, and_r(Nat.is_eq(t, u), suf(wl, x), a), h))),
+        +a => or_r(Nat.is_eq(t, u) && suf(wl, y), hasLRw(r, u, y), hlw_suf(r, u, x, y, a, h)))
+
+def hlw_lead(+l: M.LeaderRec, ls: List<&2, M.LeaderRec>, +u: Nat, +x: List<&2, M.Entry>, w: S.T(hasLRw(ls, u, x)))
+  -> S.T(hasLRw(l <> ls, u, x)):
+  match l:
+    case M.LeaderRec{h, +t, +wl}:
+      or_r(Nat.is_eq(t, u) && suf(wl, x), hasLRw(ls, u, x), w)
+
+def hlw_hlr(ls: List<&2, M.LeaderRec>, +u: Nat, +x: List<&2, M.Entry>, w: S.T(hasLRw(ls, u, x))) -> S.T(hasLR(ls, u)):
+  match ls:
+    case Nil{}:
+      w
+    case M.LeaderRec{g, +t, +wl} <> +r:
+      or_e(Nat.is_eq(t, u) && suf(wl, x), hasLRw(r, u, x), w, S.T(Nat.is_eq(t, u) || hasLR(r, u)),
+        +a => or_l(Nat.is_eq(t, u), hasLR(r, u), and_l(Nat.is_eq(t, u), suf(wl, x), a)),
+        +a => or_r(Nat.is_eq(t, u), hasLR(r, u), hlw_hlr(r, u, x, a)))
+
+def rw_lead(tb: List<&2, List<&2, M.Entry>>, +l: M.LeaderRec, +ls: List<&2, M.LeaderRec>, +w: S.T(RW(tb, ls)))
+  -> S.T(RW(tb, l <> ls)):
+  match tb:
+    case Nil{}:
+      Unit{}
+    case +x <> +r:
+      and_i(hasLRw(l <> ls, M.head_epoch(x), x), RW(r, l <> ls),
+        hlw_lead(l, ls, M.head_epoch(x), x, and_l(hasLRw(ls, M.head_epoch(x), x), RW(r, ls), w)),
+        rw_lead(r, l, ls, and_r(hasLRw(ls, M.head_epoch(x), x), RW(r, ls), w)))
+
+def rw_add(tb: List<&2, List<&2, M.Entry>>, +ls: List<&2, M.LeaderRec>, +z: List<&2, M.Entry>,
+  +w: S.T(RW(tb, ls)), h: S.T(hasLRw(ls, M.head_epoch(z), z))) -> S.T(RW(M.tadd(tb, z), ls)):
+  match tb:
+    case Nil{}:
+      and_i(hasLRw(ls, M.head_epoch(z), z), True{}, h, Unit{})
+    case +x <> +r:
+      and_i(hasLRw(ls, M.head_epoch(x), x), RW(M.tadd(r, z), ls), and_l(hasLRw(ls, M.head_epoch(x), x), RW(r, ls), w),
+        rw_add(r, ls, z, and_r(hasLRw(ls, M.head_epoch(x), x), RW(r, ls), w), h))
+
+# a record found at place i
+def rw_get(tb: List<&2, List<&2, M.Entry>>, +ls: List<&2, M.LeaderRec>, i: Nat, +x: M.Entry, +r: List<&2, M.Entry>,
+  hl: S.T(leq(x <> r, tget(tb, i))), +w: S.T(RW(tb, ls))) -> S.T(hasLRw(ls, M.head_epoch(x <> r), x <> r)):
+  match tb i:
+    case Nil{} j:
+      Empty.absurd(S.T(hasLRw(ls, M.head_epoch(x <> r), x <> r)), hl)
+    case +y <> +rr 0n:
+      tr(List<&2, M.Entry>, k => S.T(hasLRw(ls, M.head_epoch(k), k)), y, x <> r,
+        sym(List<&2, M.Entry>, x <> r, y, leq_sound(x <> r, y, hl)),
+        and_l(hasLRw(ls, M.head_epoch(y), y), RW(rr, ls), w))
+    case +y <> +rr 1n+j:
+      rw_get(rr, ls, j, x, r, hl, and_r(hasLRw(ls, M.head_epoch(y), y), RW(rr, ls), w))
+
+def ex1_get(tb: List<&2, List<&2, M.Entry>>, +ls: List<&2, M.LeaderRec>, i: Nat, +x: M.Entry, +r: List<&2, M.Entry>,
+  hl: S.T(leq(x <> r, tget(tb, i))), +w: S.T(EX1(tb, ls))) -> S.T(hasLR(ls, M.head_epoch(x <> r))):
+  match tb i:
+    case Nil{} j:
+      Empty.absurd(S.T(hasLR(ls, M.head_epoch(x <> r))), hl)
+    case +y <> +rr 0n:
+      tr(List<&2, M.Entry>, k => S.T(hasLR(ls, M.head_epoch(k))), y, x <> r,
+        sym(List<&2, M.Entry>, x <> r, y, leq_sound(x <> r, y, hl)),
+        and_l(hasLR(ls, M.head_epoch(y)), EX1(rr, ls), w))
+    case +y <> +rr 1n+j:
+      ex1_get(rr, ls, j, x, r, hl, and_r(hasLR(ls, M.head_epoch(y)), EX1(rr, ls), w))
+
+# Wins that hold a prefix
+# -----------------------
+
+# every win of a term above t holds p
+def HA(+p: List<&2, M.Entry>, +t: Nat, ls: List<&2, M.LeaderRec>) -> Bool:
+  match ls:
+    case Nil{}:
+      True{}
+    case M.LeaderRec{h, +u, +w} <> r:
+      S.imp(Nat.is_lt(t, u), suf(p, w)) && HA(p, t, r)
+
+# every win of a term above t and up to n holds p
+def HAb(+p: List<&2, M.Entry>, +t: Nat, +n: Nat, ls: List<&2, M.LeaderRec>) -> Bool:
+  match ls:
+    case Nil{}:
+      True{}
+    case M.LeaderRec{h, +u, +w} <> r:
+      S.imp(Nat.is_lt(t, u) && Nat.is_le(u, n), suf(p, w)) && HAb(p, t, n, r)
+
+def ha_hab(+p: List<&2, M.Entry>, +t: Nat, +n: Nat, ls: List<&2, M.LeaderRec>, +w: S.T(HA(p, t, ls)))
+  -> S.T(HAb(p, t, n, ls)):
+  match ls:
+    case Nil{}:
+      Unit{}
+    case M.LeaderRec{h, +u, +wl} <> +r:
+      and_i(S.imp(Nat.is_lt(t, u) && Nat.is_le(u, n), suf(p, wl)), HAb(p, t, n, r),
+        imp_from(Nat.is_lt(t, u) && Nat.is_le(u, n), suf(p, wl),
+          +y => imp_e(Nat.is_lt(t, u), suf(p, wl), and_l(S.imp(Nat.is_lt(t, u), suf(p, wl)), HA(p, t, r), w),
+            and_l(Nat.is_lt(t, u), Nat.is_le(u, n), y))),
+        ha_hab(p, t, n, r, and_r(S.imp(Nat.is_lt(t, u), suf(p, wl)), HA(p, t, r), w)))
+
+def lt_zero(a: Nat, w: S.T(Nat.is_lt(a, 0n))) -> Empty:
+  match a:
+    case 0n:
+      w
+    case 1n+p:
+      w
+
+def lt_le_trans(a: Nat, b: Nat, c: Nat, ab: S.T(Nat.is_lt(a, b)), bc: S.T(Nat.is_le(b, c))) -> S.T(Nat.is_lt(a, c)):
+  match a b c:
+    case a0 0n c0:
+      Empty.absurd(S.T(Nat.is_lt(a0, c0)), lt_zero(a0, ab))
+    case 0n 1n+bp 0n:
+      Empty.absurd(S.T(Nat.is_lt(0n, 0n)), bc)
+    case 0n 1n+bp 1n+cp:
+      Unit{}
+    case 1n+ap 1n+bp 0n:
+      Empty.absurd(S.T(Nat.is_lt(1n+ap, 0n)), bc)
+    case 1n+ap 1n+bp 1n+cp:
+      lt_le_trans(ap, bp, cp, ab, bc)
