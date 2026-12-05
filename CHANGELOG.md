@@ -4,6 +4,13 @@ All notable changes to Apolloon Telsysteem will be documented in this file.
 
 ## [Unreleased]
 
+## [6.3.2]
+
+- Op Wachtrij sleep je een loper nu ook vanaf de naam, en rijen vullen de volledige breedte van hun kolom.
+- Op macOS staan de icoontjes in een ingeklapte zijbalk netjes gecentreerd onder de vensterknoppen.
+- Een bevestigde ronde blijft behouden als de leidende laptop tijdens het wegschrijven wegvalt, en twee zeldzame synchronisatiefouten bij laptopwissel zijn verholpen.
+- Automatische updates komen voortaan rechtstreeks uit de hoofdrepository op GitHub.
+
 ## [6.3.1]
 
 - De desktop-app opent sneller op het wedstrijdscherm: op Windows staat het venster er na ongeveer een derde seconde, en op macOS tekent de app zijn eerste beeld sneller.
