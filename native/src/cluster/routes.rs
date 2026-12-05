@@ -295,6 +295,8 @@ async fn members(
                 "groupKey": node.group_keys().first(),
             }))
             .into_response(),
+            // Stopped leading since the check above: the joining laptop tries the new leader.
+            Err(_) if !node.is_leader() => not_leader(),
             Err(error) => refusal(StatusCode::CONFLICT, "refused", &error),
         }
     })

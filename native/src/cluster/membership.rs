@@ -54,7 +54,9 @@ impl Node {
         let me = self.self_member();
         let origin = automatic_origin(&self.cfg.name);
         let _writing = self.writing.lock().unwrap();
-        let mut db = self.db.lock().unwrap();
+        let Some((_leading, mut db)) = self.lead_db() else {
+            return Err(super::NO_LEADER_MESSAGE.into());
+        };
         log::record(&mut db, "cluster.addMember", None, |db| {
             let stored = log::stored_members(db);
             if !stored.iter().any(|m| m == &me) {
@@ -264,7 +266,9 @@ impl Node {
             .unwrap_or_else(|| automatic_origin(&self.cfg.name));
         let name = self.cfg.name.clone();
         let _writing = self.writing.lock().unwrap();
-        let mut db = self.db.lock().unwrap();
+        let Some((_leading, mut db)) = self.lead_db() else {
+            return Err(BUSY_MESSAGE.into());
+        };
         log::record(&mut db, "cluster.continueAlone", None, |db| {
             db.exec(
                 "DELETE FROM cluster_members WHERE host_id!=?",

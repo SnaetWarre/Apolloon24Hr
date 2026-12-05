@@ -215,7 +215,9 @@ impl Node {
         let (seq, taken) = {
             // Not into the place of a write that is on its way to the other laptops.
             let _writing = self.writing.lock().unwrap();
-            let mut db = self.db.lock().unwrap();
+            let Some((_leading, mut db)) = self.lead_db() else {
+                return Err((true, super::NO_LEADER_MESSAGE.into()));
+            };
             if log::entry_id(&db, fork_seq).as_deref() != Some(fork_id) {
                 return Err(refused("unknown_fork"));
             }

@@ -68,7 +68,7 @@ Each prints `ALL PROOFS CHECK`. Any other output means a proof failed.
 | `PROOF.bend` | One line per law, naming the lemma that proves it. |
 | `lemmas.bend` | The proofs. About 11,000 lines; nobody needs to read them to trust the result, since the checker does. |
 | `bugs/` | Copies of the model with old bugs put back, and the traces that break laws in them. See below. |
-| `FINDINGS.md` | Bugs in today's Rust: the maintenance race, proven in Bend, and the own copy in `confirm_kept`, read from the code. |
+| `FINDINGS.md` | Two bugs the model turned up in the Rust, both now fixed: the maintenance race, proven in Bend, and the own copy in `confirm_kept`, read from the code. |
 
 ## How the model works
 
@@ -123,18 +123,20 @@ Left out of the model, so the proof says nothing about them:
   in the model.
 - Timers, HTTP and clock sync. Timers are events at any moment. A lost or
   failed HTTP request is a dropped message.
-- The log writes in `maintain()`, `add_member`, `welcome_back`, the join and
-  split merge routes, and the oversize-write path. These write the log
-  without checking, at the moment of writing, that the laptop leads the
-  current term. `FINDINGS.md` shows this breaks laws 7 and 8. The proof
-  covers the code once every log write goes through a check like the one in
-  `confirm`.
-- The own copy that `confirm_kept` stores in a separate thread after letting
-  go of the raft lock. The model stores it in `on_confirm_ok` only while the
-  laptop leads. The Rust does not check again, and finding 2 in
-  `FINDINGS.md` shows how a press confirmed this way can be lost.
 - What a write does to the database. An entry is its term, its id and its
   request id, nothing more.
+
+In the model only the leader adds entries to its log, and it checks that it
+leads in the same step as the write. Two places in the Rust did not: the log
+writes in `maintain()`, `add_member`, `welcome_back`, the join and split merge
+routes and the oversize-write path, and the own copy that `confirm_kept`
+stores in a separate thread. `FINDINGS.md` shows how each can lose a
+confirmed lap. The log writes now take the raft lock, check that the laptop
+leads, and keep the lock until the write is done (`lead_db` in `raft.rs`), as
+the model does. The own copy counts toward the majority only if the laptop
+still leads with the press pending once the copy is on disk. A laptop that
+lost the lead can still store that copy without counting it; the model has no
+step for that, and `FINDINGS.md` explains why it is safe.
 
 Assumed, without proof:
 
@@ -142,8 +144,8 @@ Assumed, without proof:
   releases the raft lock in the middle of a handler, the model splits the
   handler into separate events (for example `run_election` is three
   events). A place where the Rust releases the lock and the model does not
-  split would be a gap. The two findings in `FINDINGS.md` are such places,
-  and both are real bugs.
+  split would be a gap. The two findings in `FINDINGS.md` were such places.
+  Both were real bugs, and both are fixed.
 - Law 8 is about entries that `advance_commit` commits. `confirm` and
   `confirm_kept` tell the operator a write is confirmed from their own count
   of the laptops that hold it. The model does not record those answers, so
@@ -283,12 +285,13 @@ Error:
 Location: a_committed_the_lap
 ```
 
-### Bugs in today's code
+### Bugs the model found
 
-`bugs/maintenance_race.bend` is different: it is not an old bug but one in
-today's code. It is finding 1 in `FINDINGS.md`, with the trace and the fix.
-Finding 2, the own copy in `confirm_kept`, comes from reading the code and
-has no Bend file yet.
+`bugs/maintenance_race.bend` is different: it is not an old bug but one that
+was in the code when the model was written. It runs the code before the fix.
+It is finding 1 in `FINDINGS.md`, with the trace and the fix. Finding 2, the
+own copy in `confirm_kept`, comes from reading the code and has no Bend file.
+Both are fixed.
 
 ## A note on `--verdict` and long traces
 

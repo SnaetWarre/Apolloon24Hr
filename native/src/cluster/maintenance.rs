@@ -186,8 +186,11 @@ impl Node {
         let Ok(_writing) = self.writing.try_lock() else {
             return;
         };
+        let Some((_leading, mut db)) = self.lead_db() else {
+            return;
+        };
         let _ = log::record(
-            &mut self.db.lock().unwrap(),
+            &mut db,
             "cluster.reachability",
             None,
             |db| {

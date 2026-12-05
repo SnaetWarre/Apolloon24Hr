@@ -2,13 +2,15 @@
 
 Bugs in the Rust cluster code that the Bend model turned up. Finding 1 has a
 Bend file that the checker accepts, so anyone can re-run the proof. Finding 2
-comes from reading the code and has no Bend file yet.
+comes from reading the code and has no Bend file yet. Both are fixed; each
+ends with how.
 
-Line numbers are for `main` at commit `a005233`.
+Line numbers in the "Where in the code" tables are for `main` at commit
+`a005233`, before the fixes.
 
 ## 1. A laptop that stopped leading can still add an entry to its log
 
-Status: open. Found on 2026-12-05.
+Status: fixed. Found on 2026-12-05.
 
 Proof: [bugs/maintenance_race.bend](bugs/maintenance_race.bend).
 
@@ -140,9 +142,11 @@ reading the code. The Bend file only runs the maintenance path.
 | Split merge route, `native/src/cluster/routes.rs:404` | `merge_split` writes with `log::record`, `native/src/cluster/split.rs:237` |
 | `write_target`, `native/src/cluster/write.rs:68`, and the forwarded write route, `routes.rs:341` | A write too big for one message is kept at once with `keep = true` and never goes through `confirm`, `write.rs:193` |
 
-`continue_alone` (`membership.rs:268`) is not on this list. `take_over_alone`
-makes the laptop leader of a new term under the raft lock just before it
-writes (`native/src/cluster/raft.rs:521`).
+`continue_alone` (`membership.rs:268`) has the same shape with a smaller
+window. `take_over_alone` makes the laptop leader of a new term under the raft
+lock (`native/src/cluster/raft.rs:521`), lets go of it, and the write then
+waits for `writing`. Going on alone is outside the model, but the fix below
+covers it too.
 
 ### Suggested fix
 
@@ -168,9 +172,40 @@ the laptop to lead at the moment it writes, and the trace stops at
 for a model in which only the leader of the current term adds entries. Those
 proofs cover the fixed code once every write above goes through such a check.
 
+### The fix
+
+Each write above now gets the database through `lead_db`
+(`native/src/cluster/raft.rs`). It takes the raft lock, checks that the laptop
+leads, and only then takes the db lock. The caller keeps both until the write
+is done. A heartbeat from a new leader needs the raft lock, so it cannot make
+the laptop a follower between the check and the write, and the entry gets the
+term the laptop leads. A laptop that does not lead gets nothing and writes
+nothing. `lead_db` never waits for the db lock while it holds the raft lock:
+if the database is busy, it lets go, waits, and checks again. Otherwise a slow
+disk would hold up every raft round.
+
+- `add_member`, which covers `refresh_addresses`, `welcome_back` and the join
+  route.
+- `log_reachability`.
+- `merge_split`.
+- The oversize write in `commit_local`. It lets go of the database, takes it
+  again through `lead_db`, and stores the write only while the laptop leads.
+  Otherwise `write` tries again and finds the new leader.
+- `continue_alone`.
+
+When the join route finds that its laptop stopped leading, it now answers
+"not leader", so the joining laptop asks the new leader.
+
+This is suggested fix 2. It matches the fixed model above, in which
+`MaintWrite` needs the laptop to lead at the moment it writes.
+
+The test `a_laptop_that_does_not_lead_adds_nothing_to_its_log` in
+`native/src/cluster/tests/safety.rs` calls `add_member` on a follower. Before
+the fix it added an entry; now it fails and the log stays as it was.
+
 ## 2. A Timing press can count as stored on a laptop that already voted for another
 
-Status: open. Found on 2026-12-05 in a code review of the proof branch. Read
+Status: fixed. Found on 2026-12-05 in a code review of the proof branch. Read
 from the code; no Bend file yet.
 
 ### What goes wrong
@@ -227,8 +262,8 @@ Three laptops: A, B and C.
 ### What the model says about it
 
 In `model.bend` the leader stores its write in `on_confirm_ok`, which needs the
-laptop to lead at that moment. The model is stricter than the Rust here, so
-the proof does not cover this path. Law 8 is about entries that
+laptop to lead at that moment. Before the fix the model was stricter than the
+Rust here, so the proof did not cover this path. Law 8 is about entries that
 `advance_commit` commits. In step 5, `advance_commit` on A commits nothing,
 because A's term on disk is already 2 and the press has term 1. The press
 counts as confirmed only through `confirm_kept`'s own count of holders, and
@@ -256,3 +291,31 @@ term, and no vote may fall between that check and the store. Two ways:
 `confirm` stores its own copy in its loop under the raft lock after checking
 the role again (`raft_replication.rs:245` to `:267`), so it does not need this
 change.
+
+### The fix
+
+The own copy is still stored by its own thread without the raft lock, so a
+slow disk on the Timing laptop does not hold up the press. What changed is when
+it counts. Once the copy is on disk, the thread takes the raft lock and checks
+that the laptop still leads with this press pending. Only then does it answer
+that it holds the press. A laptop gives a vote to another only after it became
+a follower, and becoming a follower clears `pending`. So a laptop that voted
+before its copy was stored no longer counts toward the majority, and one that
+votes after the copy is stored compares the candidate with a log that has the
+press. In the trace above, A answers no in step 5, `confirm_kept` returns
+false, and `write` tries again through the new leader. If the press was stored
+there, the retry finds its saved answer (`forwarded_result`) and does not run
+it twice. A Timing laptop that is cut off goes on alone as before.
+
+Suggested fix 1, holding the raft lock through the store, was tried first. CI
+showed the cost: with a 3 s disk stall the press took 3 s, because the rounds
+that carry the press to the others wait for the raft lock
+(`a_slow_disk_on_the_timing_laptop_does_not_hold_up_its_press` in
+`native/src/cluster/tests/timing.rs`).
+
+How this relates to the model: a copy that counts was stored while the laptop
+led with the press pending, as `on_confirm_ok` requires. A laptop that lost the
+lead may still end up with the press in its log without counting it. The model
+has no step for that, so no proof covers it. The extra entry is one the laptop
+itself made as leader of that term, and it can only make the laptop refuse
+votes it could otherwise have given.
