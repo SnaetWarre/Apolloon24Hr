@@ -4,7 +4,6 @@
   "printWidth": 120,
   "trailingComma": "es5",
   "ignorePatterns": [
-    "release",
     "public",
     "docs",
     "package-lock.json",

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { releaseNotes } from '../scripts/release-notes.mjs';
 import { verifyReleaseTag } from '../scripts/verify-release-tag.mjs';
-import { temporaryDataPath } from './temporary-data.ts';
+import { temporaryDataPath } from './temporary-data.mjs';
 
 test('release tags must match the checked out package version', () => {
   verifyReleaseTag('native-v2.1.0', '2.1.0');

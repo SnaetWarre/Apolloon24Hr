@@ -1,4 +1,14 @@
-//! The post-race card route used by the PNG exporter. The story assets are shared with Electron.
+//! The post-race card route and CLI for Apolloon Wrapped.
+pub mod export;
+pub mod mail;
+pub mod manifest;
+pub mod statistics;
+mod cli;
+#[cfg(test)]
+mod tests;
+
+pub use cli::cli;
+
 use crate::db::{Db, Result, now};
 use chrono::{Datelike, TimeZone, Timelike};
 use chrono_tz::Europe::Brussels;
@@ -7,10 +17,10 @@ use std::{collections::BTreeMap, fmt::Write};
 
 const HOUR: i64 = 3_600_000;
 const PAGES: [&str; 4] = [
-    include_str!("../web/wrapped/card-1.svg"),
-    include_str!("../web/wrapped/card-2.svg"),
-    include_str!("../web/wrapped/card-3.svg"),
-    include_str!("../web/wrapped/card-4.svg"),
+    include_str!("../../web/wrapped/card-1.svg"),
+    include_str!("../../web/wrapped/card-2.svg"),
+    include_str!("../../web/wrapped/card-3.svg"),
+    include_str!("../../web/wrapped/card-4.svg"),
 ];
 
 fn text(s: &str) -> String {
@@ -223,7 +233,7 @@ pub fn card(db: &Db, id: &str) -> Result<String> {
             grouped_laps.entry(runner).or_default().push(lap);
         }
     }
-    let mut html = String::from(include_str!("../web/wrapped/head.html"));
+    let mut html = String::from(include_str!("../../web/wrapped/head.html"));
     let Some(laps) = grouped_laps.get_mut(id) else {
         html.push_str(r#"<p class="wrapped-missing">Geen loper met rondes gevonden voor deze kaart.</p><script>document.documentElement.dataset.wrappedReady = 'missing';</script>"#);
         return Ok(html);

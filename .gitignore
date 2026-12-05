@@ -1,25 +1,15 @@
 node_modules/
-dist/
-dist-server/
-dist-electron/
-release/
 .env
 !package-lock.json
-
-# Electron
-.electron-gyp/
 *.log
 
 # Build artifacts
-*.AppImage
 *.exe
-*.deb
 *.dmg
 
 # Cache
 .cache/
 .npm/
-.vite-cache/
 
 # IDE
 .vscode/

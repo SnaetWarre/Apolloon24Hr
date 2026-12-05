@@ -834,13 +834,11 @@ pub fn serve(db: Arc<Mutex<Db>>, port: u16) -> Result<()> {
     })
 }
 
-/// Own the local server for exactly the desktop process's lifetime.
-#[cfg(feature = "desktop")]
+/// Own the local server for exactly the caller's lifetime.
 pub struct ServerHandle {
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
-#[cfg(feature = "desktop")]
 impl Drop for ServerHandle {
     fn drop(&mut self) {
         if let Some(shutdown) = self.shutdown.take() {
@@ -853,9 +851,16 @@ impl Drop for ServerHandle {
 }
 #[cfg(feature = "desktop")]
 pub fn start(db: Arc<Mutex<Db>>, port: u16) -> Result<ServerHandle> {
+    start_bound(db, ("0.0.0.0", port)).map(|(_, handle)| handle)
+}
+pub fn start_local(db: Arc<Mutex<Db>>) -> Result<(u16, ServerHandle)> {
+    start_bound(db, ("127.0.0.1", 0))
+}
+fn start_bound(db: Arc<Mutex<Db>>, addr: (&str, u16)) -> Result<(u16, ServerHandle)> {
     // Bind before opening the window, so a port conflict is a startup error.
-    let listener = std::net::TcpListener::bind(("0.0.0.0", port))
-        .map_err(|e| format!("Serverpoort {port}: {e}"))?;
+    let listener = std::net::TcpListener::bind(addr)
+        .map_err(|e| format!("Serverpoort {}: {e}", addr.1))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     let (shutdown, stop) = tokio::sync::oneshot::channel();
@@ -877,10 +882,13 @@ pub fn start(db: Arc<Mutex<Db>>, port: u16) -> Result<ServerHandle> {
             }
         })
     });
-    Ok(ServerHandle {
-        shutdown: Some(shutdown),
-        thread: Some(thread),
-    })
+    Ok((
+        port,
+        ServerHandle {
+            shutdown: Some(shutdown),
+            thread: Some(thread),
+        },
+    ))
 }
 
 #[cfg(test)]

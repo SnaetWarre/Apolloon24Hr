@@ -43,6 +43,12 @@ axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "signal"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "gzip", "json", "rustls-tls"] }
 uuid = { version = "1", features = ["v4"] }
+lettre = { version = "0.11", default-features = false, features = [
+  "builder",
+  "smtp-transport",
+  "rustls-tls",
+  "hostname",
+] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

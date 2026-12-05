@@ -11,28 +11,19 @@
     "stress:race": "node scripts/stress/race.mjs",
     "dev": "bash native/scripts/prepare-rune.sh && cargo run --locked --manifest-path native/Cargo.toml",
     "build": "bash native/scripts/build-web.sh && cargo build --locked --manifest-path native/Cargo.toml",
-    "test": "node --import tsx --test tests/*.test.{ts,mjs}",
+    "test": "node --test tests/*.test.mjs",
     "test:native": "bash native/scripts/prepare-rune.sh && cargo test --locked --manifest-path native/Cargo.toml",
     "test:browser": "node native/scripts/check-web.mjs && node native/scripts/check-web.mjs --cpu && node native/scripts/check-failover.mjs",
-    "check": "tsc -p tsconfig.json && oxlint && oxfmt --check",
+    "check": "oxlint && oxfmt --check",
     "deploy:vps": "bash scripts/deploy-vps.sh",
-    "wrapped:build": "bash native/scripts/prepare-rune.sh && cargo build --manifest-path native/Cargo.toml --no-default-features --bin apolloon-native",
-    "wrapped:cards": "npm run wrapped:build && tsx scripts/wrapped/run.ts cards",
-    "wrapped:from-export": "npm run wrapped:build && tsx scripts/wrapped/from-export.ts",
-    "wrapped:mail": "tsx scripts/wrapped/run.ts mail"
+    "wrapped:build": "bash native/scripts/prepare-rune.sh && cargo build --locked --manifest-path native/Cargo.toml --no-default-features --bin apolloon-native",
+    "wrapped:cards": "bash native/scripts/prepare-rune.sh && cargo run --locked --manifest-path native/Cargo.toml --no-default-features --bin apolloon-native -- wrapped cards",
+    "wrapped:from-export": "bash native/scripts/prepare-rune.sh && cargo run --locked --manifest-path native/Cargo.toml --no-default-features --bin apolloon-native -- wrapped from-export",
+    "wrapped:mail": "bash native/scripts/prepare-rune.sh && cargo run --locked --manifest-path native/Cargo.toml --no-default-features --bin apolloon-native -- wrapped mail"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@types/nodemailer": "^8.0.2",
-    "@types/smtp-server": "^3.5.13",
-    "nodemailer": "^10.6.0",
     "oxfmt": "^0.78.0",
     "oxlint": "^1.93.0",
-    "playwright": "^1.65.1",
-    "read-excel-file": "^9.3.17",
-    "smtp-server": "^3.21.5",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
-    "write-excel-file": "^4.1.1"
+    "playwright": "^1.65.1"
   }
 }
