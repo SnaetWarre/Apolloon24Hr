@@ -79,3 +79,17 @@ law commit_only_own_term:
               && M.opt_eq(M.entry_term(M.log_of(M.get(M.step(s, ev), h)),
                                        M.committed_of(M.get(M.step(s, ev), h))),
                           Some{M.term_of(M.get(M.step(s, ev), h))})))
+
+# Phase 2: elections
+# ==================
+
+# LAW 6: at most one leader per term. In every reachable state, any two
+# election wins in the history in the same term were won by the same laptop.
+# (A laptop records a win exactly when it becomes Leader, and a Leader's term
+# cannot change while it leads, so this covers every moment of leadership.)
+law one_leader_per_term:
+  for +s: M.St
+  for r: M.Reach<s>
+  for i: Nat
+  for j: Nat
+  S.T(S.same_leader(S.nth_leader(S.leaders(s), i), S.nth_leader(S.leaders(s), j)))

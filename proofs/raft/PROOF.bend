@@ -58,3 +58,9 @@ def Laws.commit_only_own_term(s, ev, h):
       L.k_setnet(s, M.remove(M.net_of(s), i), h)
     case M.Dup{i}:
       L.k_setnet(s, M.dup(M.net_of(s), i), h)
+
+# LAW 6: every win in the history has the winner's own vote and one more
+# laptop's vote in its term (lemmas.bend, "Law 6"). Two wins in one term
+# therefore share a voter, and by law 2 that voter named one candidate.
+def Laws.one_leader_per_term(s, r, i, j):
+  L.l6_final(s, i, j, L.inv26_reach(s, r))

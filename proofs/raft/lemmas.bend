@@ -2685,3 +2685,1280 @@ def k_setnet(s: M.St, -l: List<&2, M.Msg>, h: M.Host)
       kc_refl(b)
     case M.St{a, b, +c, net, gh} M.HC{}:
       kc_refl(c)
+
+# Law 6: at most one leader per term
+# ==================================
+# The invariant, for the votes gs and the election wins ls in the history:
+# - AL: every win of laptop c in term t has c's own vote for c in t and a
+#   vote for c in t by one of the two other laptops;
+# - BN: a laptop counting votes in term t (Voting{t, vs}) voted for itself
+#   in t, and every laptop in vs is another laptop that voted for it in t;
+# - CN: every granted vote answer on the network, from v to c for term t,
+#   has a vote of v for c in t behind it, and v is not c; every vote request
+#   goes to another laptop.
+# Only a vote stored by handle_vote or a candidate's own vote adds a vote,
+# and the history never loses one, so every step keeps the invariant. With
+# law 2 (one vote per laptop per term), two wins in one term share a voter,
+# so they are wins of the same laptop.
+
+def has_grant(gs: List<&2, M.Grant>, +v: M.Host, +t: Nat, +c: M.Host) -> Bool:
+  match gs:
+    case Nil{}:
+      False{}
+    case M.Grant{gv, gt, gc, l, k} <> r:
+      (M.Host.eq(gv, v) && (Nat.is_eq(gt, t) && M.Host.eq(gc, c))) || has_grant(r, v, t, c)
+
+# c's own vote and another laptop's vote for c, in term t
+def HG(+gs: List<&2, M.Grant>, +c: M.Host, +t: Nat) -> Bool:
+  has_grant(gs, c, t, c) && (has_grant(gs, M.other1(c), t, c) || has_grant(gs, M.other2(c), t, c))
+
+def AL(ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>) -> Bool:
+  match ls:
+    case Nil{}:
+      True{}
+    case M.LeaderRec{+c, +t, w} <> r:
+      HG(gs, c, t) && AL(r, gs)
+
+def VS(+n: M.Host, +t: Nat, vs: List<&2, M.Host>, +gs: List<&2, M.Grant>) -> Bool:
+  match vs:
+    case Nil{}:
+      True{}
+    case +v <> r:
+      (Bool.not(M.Host.eq(v, n)) && has_grant(gs, v, t, n)) && VS(n, t, r, gs)
+
+def BN(+n: M.Host, e: M.Elect, +gs: List<&2, M.Grant>) -> Bool:
+  match e:
+    case M.Voting{+t, vs}:
+      has_grant(gs, n, t, n) && VS(n, t, vs, gs)
+    case M.Idle{}:
+      True{}
+    case M.PreVoting{t, g, leads}:
+      True{}
+
+# a vote answer from `from` to `to`, for the term asked
+def crep(pre: Bool, granted: Bool, +from: M.Host, +to: M.Host, asked: Nat, gs: List<&2, M.Grant>) -> Bool:
+  S.imp(Bool.not(pre) && granted, Bool.not(M.Host.eq(from, to)) && has_grant(gs, from, asked, to))
+
+# a message, seen by the laptop self that receives it
+def cmsg_at(+self: M.Host, m: M.Msg, gs: List<&2, M.Grant>) -> Bool:
+  match m:
+    case M.VoteReq{from, to, pre, t, clog}:
+      Bool.not(M.Host.eq(from, self))
+    case M.VoteRep{from, to, pre, asked, t, granted, ldr}:
+      crep(pre, granted, from, self, asked, gs)
+    case M.AppReq{from, to, t, prev, pid, es, resync, base}:
+      True{}
+    case M.AppRep{from, to, asked, t, ok, r, hseq, hid}:
+      True{}
+
+def cmsg(+m: M.Msg, gs: List<&2, M.Grant>) -> Bool:
+  cmsg_at(M.msg_to(m), m, gs)
+
+def CN(ms: List<&2, M.Msg>, +gs: List<&2, M.Grant>) -> Bool:
+  match ms:
+    case Nil{}:
+      True{}
+    case +m <> r:
+      cmsg(m, gs) && CN(r, gs)
+
+def gls(gh: M.Ghost) -> List<&2, M.LeaderRec>:
+  M.Ghost{gs, ls, cs, tb} = gh
+  ls
+
+# the other two laptops' elections and the rest of the network
+def EX(+self: M.Host, +gs: List<&2, M.Grant>, x1: M.Node, x2: M.Node, rest: List<&2, M.Msg>) -> Bool:
+  BN(M.other1(self), M.elect_of(x1), gs) && (BN(M.other2(self), M.elect_of(x2), gs) && CN(rest, gs))
+
+def EB(+self: M.Host, e: M.Elect, +gs: List<&2, M.Grant>, ls: List<&2, M.LeaderRec>, x1: M.Node, x2: M.Node,
+  rest: List<&2, M.Msg>) -> Bool:
+  AL(ls, gs) && (BN(self, e, gs) && EX(self, gs, x1, x2, rest))
+
+# the invariant while laptop self handles an event: nd is its node so far,
+# gh the history so far, x1 and x2 the other two laptops, rest the network
+# (without the message being handled)
+def EN(+self: M.Host, nd: M.Node, +gh: M.Ghost, x1: M.Node, x2: M.Node, rest: List<&2, M.Msg>) -> Data:
+  S.T(EB(self, M.elect_of(nd), ggs(gh), gls(gh), x1, x2, rest))
+
+# and once it is done: its messages are good too
+def EOut(+self: M.Host, o: M.Out, x1: M.Node, x2: M.Node, rest: List<&2, M.Msg>) -> Data:
+  M.Out{nd, msgs, +gh} = o
+  S.T(CN(msgs, ggs(gh)) && EB(self, M.elect_of(nd), ggs(gh), gls(gh), x1, x2, rest))
+
+def eq_trans(-a: Nat, b: Nat, c: Nat, ab: S.T(Nat.is_eq(a, b)), bc: S.T(Nat.is_eq(b, c))) -> S.T(Nat.is_eq(a, c)):
+  %eq_sound(b, c, bc) : S.T(Nat.is_eq(a, _))
+  ab
+
+def neq_sym(+a: M.Host, +b: M.Host, w: S.T(Bool.not(M.Host.eq(a, b)))) -> S.T(Bool.not(M.Host.eq(b, a))):
+  not_i(M.Host.eq(b, a), +y => not_e(M.Host.eq(a, b), w, heq_sym(b, a, y)))
+
+# Pieces of EB
+def eb_set(+self: M.Host, +e: M.Elect, +e2: M.Elect, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>, +w: S.T(EB(self, e, gs, ls, x1, x2, rest)),
+  hb: S.T(BN(self, e2, gs))) -> S.T(EB(self, e2, gs, ls, x1, x2, rest)):
+  and_i(AL(ls, gs), BN(self, e2, gs) && EX(self, gs, x1, x2, rest),
+    and_l(AL(ls, gs), BN(self, e, gs) && EX(self, gs, x1, x2, rest), w),
+    and_i(BN(self, e2, gs), EX(self, gs, x1, x2, rest), hb,
+      and_r(BN(self, e, gs), EX(self, gs, x1, x2, rest),
+        and_r(AL(ls, gs), BN(self, e, gs) && EX(self, gs, x1, x2, rest), w))))
+
+def eb_bself(+self: M.Host, +e: M.Elect, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>, w: S.T(EB(self, e, gs, ls, x1, x2, rest)))
+  -> S.T(BN(self, e, gs)):
+  and_l(BN(self, e, gs), EX(self, gs, x1, x2, rest),
+    and_r(AL(ls, gs), BN(self, e, gs) && EX(self, gs, x1, x2, rest), w))
+
+def eb_lead(+self: M.Host, +e: M.Elect, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>, +c: M.Host, +t: Nat, -wl: List<&2, M.Entry>,
+  hg: S.T(HG(gs, c, t)), +w: S.T(EB(self, e, gs, ls, x1, x2, rest)))
+  -> S.T(EB(self, e, gs, M.LeaderRec{c, t, wl} <> ls, x1, x2, rest)):
+  and_i(HG(gs, c, t) && AL(ls, gs), BN(self, e, gs) && EX(self, gs, x1, x2, rest),
+    and_i(HG(gs, c, t), AL(ls, gs), hg, and_l(AL(ls, gs), BN(self, e, gs) && EX(self, gs, x1, x2, rest), w)),
+    and_r(AL(ls, gs), BN(self, e, gs) && EX(self, gs, x1, x2, rest), w))
+
+def eb_cn(+self: M.Host, +e: M.Elect, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, w: S.T(EB(self, e, gs, ls, x1, x2, rest)))
+  -> S.T(CN(rest, gs)):
+  and_r(BN(M.other2(self), M.elect_of(x2), gs), CN(rest, gs),
+    and_r(BN(M.other1(self), M.elect_of(x1), gs), BN(M.other2(self), M.elect_of(x2), gs) && CN(rest, gs),
+      and_r(BN(self, e, gs), EX(self, gs, x1, x2, rest),
+        and_r(AL(ls, gs), BN(self, e, gs) && EX(self, gs, x1, x2, rest), w))))
+
+def eb_rest(+self: M.Host, +e: M.Elect, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +x1: M.Node, +x2: M.Node, +r1: List<&2, M.Msg>, +r2: List<&2, M.Msg>,
+  +w: S.T(EB(self, e, gs, ls, x1, x2, r1)), h: S.T(CN(r2, gs))) -> S.T(EB(self, e, gs, ls, x1, x2, r2)):
+  +o1 = M.other1(self)
+  +o2 = M.other2(self)
+  +wr = and_r(AL(ls, gs), BN(self, e, gs) && EX(self, gs, x1, x2, r1), w)
+  +wx = and_r(BN(self, e, gs), EX(self, gs, x1, x2, r1), wr)
+  +wx2 = and_r(BN(o1, M.elect_of(x1), gs), BN(o2, M.elect_of(x2), gs) && CN(r1, gs), wx)
+  and_i(AL(ls, gs), BN(self, e, gs) && EX(self, gs, x1, x2, r2),
+    and_l(AL(ls, gs), BN(self, e, gs) && EX(self, gs, x1, x2, r1), w),
+    and_i(BN(self, e, gs), EX(self, gs, x1, x2, r2),
+      and_l(BN(self, e, gs), EX(self, gs, x1, x2, r1), wr),
+      and_i(BN(o1, M.elect_of(x1), gs), BN(o2, M.elect_of(x2), gs) && CN(r2, gs),
+        and_l(BN(o1, M.elect_of(x1), gs), BN(o2, M.elect_of(x2), gs) && CN(r1, gs), wx),
+        and_i(BN(o2, M.elect_of(x2), gs), CN(r2, gs), and_l(BN(o2, M.elect_of(x2), gs), CN(r1, gs), wx2), h))))
+
+# One more vote in the history keeps every part
+def hg_mono(+gv: M.Host, +gt: Nat, +gc: M.Host, -l: List<&2, M.Entry>, -k: List<&2, M.Entry>,
+  -gs: List<&2, M.Grant>, +v: M.Host, +t: Nat, +c: M.Host, w: S.T(has_grant(gs, v, t, c)))
+  -> S.T(has_grant(M.Grant{gv, gt, gc, l, k} <> gs, v, t, c)):
+  or_r(M.Host.eq(gv, v) && (Nat.is_eq(gt, t) && M.Host.eq(gc, c)), has_grant(gs, v, t, c), w)
+
+def hg_own(+v: M.Host, +t: Nat, +c: M.Host, -l: List<&2, M.Entry>, -k: List<&2, M.Entry>, -gs: List<&2, M.Grant>)
+  -> S.T(has_grant(M.Grant{v, t, c, l, k} <> gs, v, t, c)):
+  or_l(M.Host.eq(v, v) && (Nat.is_eq(t, t) && M.Host.eq(c, c)), has_grant(gs, v, t, c),
+    and_i(M.Host.eq(v, v), Nat.is_eq(t, t) && M.Host.eq(c, c), heq_refl(v),
+      and_i(Nat.is_eq(t, t), M.Host.eq(c, c), eq_refl(t), heq_refl(c))))
+
+def hgg_mono(+gv: M.Host, +gt: Nat, +gc: M.Host, +l: List<&2, M.Entry>, +k: List<&2, M.Entry>,
+  +gs: List<&2, M.Grant>, +c: M.Host, +t: Nat, +w: S.T(HG(gs, c, t)))
+  -> S.T(HG(M.Grant{gv, gt, gc, l, k} <> gs, c, t)):
+  +g = {M.Grant{gv, gt, gc, l, k} : M.Grant}
+  +o1 = M.other1(c)
+  +o2 = M.other2(c)
+  and_i(has_grant(g <> gs, c, t, c), has_grant(g <> gs, o1, t, c) || has_grant(g <> gs, o2, t, c),
+    hg_mono(gv, gt, gc, l, k, gs, c, t, c,
+      and_l(has_grant(gs, c, t, c), has_grant(gs, o1, t, c) || has_grant(gs, o2, t, c), w)),
+    or_e(has_grant(gs, o1, t, c), has_grant(gs, o2, t, c),
+      and_r(has_grant(gs, c, t, c), has_grant(gs, o1, t, c) || has_grant(gs, o2, t, c), w),
+      S.T(has_grant(g <> gs, o1, t, c) || has_grant(g <> gs, o2, t, c)),
+      +y => or_l(has_grant(g <> gs, o1, t, c), has_grant(g <> gs, o2, t, c), hg_mono(gv, gt, gc, l, k, gs, o1, t, c, y)),
+      +y => or_r(has_grant(g <> gs, o1, t, c), has_grant(g <> gs, o2, t, c), hg_mono(gv, gt, gc, l, k, gs, o2, t, c, y))))
+
+def al_mono(+gv: M.Host, +gt: Nat, +gc: M.Host, +l: List<&2, M.Entry>, +k: List<&2, M.Entry>,
+  ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>, +w: S.T(AL(ls, gs)))
+  -> S.T(AL(ls, M.Grant{gv, gt, gc, l, k} <> gs)):
+  match ls:
+    case Nil{}:
+      Unit{}
+    case M.LeaderRec{+c, +t, wl} <> +r:
+      +g = {M.Grant{gv, gt, gc, l, k} : M.Grant}
+      and_i(HG(g <> gs, c, t), AL(r, g <> gs),
+        hgg_mono(gv, gt, gc, l, k, gs, c, t, and_l(HG(gs, c, t), AL(r, gs), w)),
+        al_mono(gv, gt, gc, l, k, r, gs, and_r(HG(gs, c, t), AL(r, gs), w)))
+
+def vs_mono(+gv: M.Host, +gt: Nat, +gc: M.Host, +l: List<&2, M.Entry>, +k: List<&2, M.Entry>,
+  +n: M.Host, +t: Nat, vs: List<&2, M.Host>, +gs: List<&2, M.Grant>, +w: S.T(VS(n, t, vs, gs)))
+  -> S.T(VS(n, t, vs, M.Grant{gv, gt, gc, l, k} <> gs)):
+  match vs:
+    case Nil{}:
+      Unit{}
+    case +v <> +r:
+      +g = {M.Grant{gv, gt, gc, l, k} : M.Grant}
+      +wh = and_l(Bool.not(M.Host.eq(v, n)) && has_grant(gs, v, t, n), VS(n, t, r, gs), w)
+      and_i(Bool.not(M.Host.eq(v, n)) && has_grant(g <> gs, v, t, n), VS(n, t, r, g <> gs),
+        and_i(Bool.not(M.Host.eq(v, n)), has_grant(g <> gs, v, t, n),
+          and_l(Bool.not(M.Host.eq(v, n)), has_grant(gs, v, t, n), wh),
+          hg_mono(gv, gt, gc, l, k, gs, v, t, n, and_r(Bool.not(M.Host.eq(v, n)), has_grant(gs, v, t, n), wh))),
+        vs_mono(gv, gt, gc, l, k, n, t, r, gs,
+          and_r(Bool.not(M.Host.eq(v, n)) && has_grant(gs, v, t, n), VS(n, t, r, gs), w)))
+
+def bn_mono(+gv: M.Host, +gt: Nat, +gc: M.Host, +l: List<&2, M.Entry>, +k: List<&2, M.Entry>,
+  +n: M.Host, e: M.Elect, +gs: List<&2, M.Grant>, +w: S.T(BN(n, e, gs)))
+  -> S.T(BN(n, e, M.Grant{gv, gt, gc, l, k} <> gs)):
+  match e:
+    case M.Voting{+t, +vs}:
+      +g = {M.Grant{gv, gt, gc, l, k} : M.Grant}
+      and_i(has_grant(g <> gs, n, t, n), VS(n, t, vs, g <> gs),
+        hg_mono(gv, gt, gc, l, k, gs, n, t, n, and_l(has_grant(gs, n, t, n), VS(n, t, vs, gs), w)),
+        vs_mono(gv, gt, gc, l, k, n, t, vs, gs, and_r(has_grant(gs, n, t, n), VS(n, t, vs, gs), w)))
+    case M.Idle{}:
+      Unit{}
+    case M.PreVoting{t, gr, leads}:
+      Unit{}
+
+def nehg_mono(+gv: M.Host, +gt: Nat, +gc: M.Host, +l: List<&2, M.Entry>, +k: List<&2, M.Entry>,
+  +from: M.Host, +to: M.Host, +asked: Nat, +gs: List<&2, M.Grant>,
+  +x: S.T(Bool.not(M.Host.eq(from, to)) && has_grant(gs, from, asked, to)))
+  -> S.T(Bool.not(M.Host.eq(from, to)) && has_grant(M.Grant{gv, gt, gc, l, k} <> gs, from, asked, to)):
+  and_i(Bool.not(M.Host.eq(from, to)), has_grant(M.Grant{gv, gt, gc, l, k} <> gs, from, asked, to),
+    and_l(Bool.not(M.Host.eq(from, to)), has_grant(gs, from, asked, to), x),
+    hg_mono(gv, gt, gc, l, k, gs, from, asked, to,
+      and_r(Bool.not(M.Host.eq(from, to)), has_grant(gs, from, asked, to), x)))
+
+def crep_mono(+gv: M.Host, +gt: Nat, +gc: M.Host, +l: List<&2, M.Entry>, +k: List<&2, M.Entry>,
+  +pre: Bool, +granted: Bool, +from: M.Host, +to: M.Host, +asked: Nat, +gs: List<&2, M.Grant>,
+  w: S.T(crep(pre, granted, from, to, asked, gs)))
+  -> S.T(crep(pre, granted, from, to, asked, M.Grant{gv, gt, gc, l, k} <> gs)):
+  imp_from(Bool.not(pre) && granted,
+    Bool.not(M.Host.eq(from, to)) && has_grant(M.Grant{gv, gt, gc, l, k} <> gs, from, asked, to),
+    +y => nehg_mono(gv, gt, gc, l, k, from, to, asked, gs,
+      imp_e(Bool.not(pre) && granted, Bool.not(M.Host.eq(from, to)) && has_grant(gs, from, asked, to), w, y)))
+
+def cmsg_mono(+gv: M.Host, +gt: Nat, +gc: M.Host, +l: List<&2, M.Entry>, +k: List<&2, M.Entry>,
+  +self: M.Host, m: M.Msg, +gs: List<&2, M.Grant>, w: S.T(cmsg_at(self, m, gs)))
+  -> S.T(cmsg_at(self, m, M.Grant{gv, gt, gc, l, k} <> gs)):
+  match m:
+    case M.VoteReq{from, to, pre, t, clog}:
+      w
+    case M.VoteRep{+from, to, +pre, +asked, t, +granted, ldr}:
+      crep_mono(gv, gt, gc, l, k, pre, granted, from, self, asked, gs, w)
+    case M.AppReq{from, to, t, prev, pid, es, resync, base}:
+      w
+    case M.AppRep{from, to, asked, t, ok, r, hseq, hid}:
+      w
+
+def cn_mono(+gv: M.Host, +gt: Nat, +gc: M.Host, +l: List<&2, M.Entry>, +k: List<&2, M.Entry>,
+  ms: List<&2, M.Msg>, +gs: List<&2, M.Grant>, +w: S.T(CN(ms, gs)))
+  -> S.T(CN(ms, M.Grant{gv, gt, gc, l, k} <> gs)):
+  match ms:
+    case Nil{}:
+      Unit{}
+    case +m <> +r:
+      +g = {M.Grant{gv, gt, gc, l, k} : M.Grant}
+      and_i(cmsg(m, g <> gs), CN(r, g <> gs),
+        cmsg_mono(gv, gt, gc, l, k, M.msg_to(m), m, gs, and_l(cmsg(m, gs), CN(r, gs), w)),
+        cn_mono(gv, gt, gc, l, k, r, gs, and_r(cmsg(m, gs), CN(r, gs), w)))
+
+def eb_mono(+gv: M.Host, +gt: Nat, +gc: M.Host, +l: List<&2, M.Entry>, +k: List<&2, M.Entry>,
+  +self: M.Host, +e: M.Elect, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: S.T(EB(self, e, gs, ls, x1, x2, rest)))
+  -> S.T(EB(self, e, M.Grant{gv, gt, gc, l, k} <> gs, ls, x1, x2, rest)):
+  +g = {M.Grant{gv, gt, gc, l, k} : M.Grant}
+  +o1 = M.other1(self)
+  +o2 = M.other2(self)
+  +wr = and_r(AL(ls, gs), BN(self, e, gs) && EX(self, gs, x1, x2, rest), w)
+  +wx = and_r(BN(self, e, gs), EX(self, gs, x1, x2, rest), wr)
+  +wx2 = and_r(BN(o1, M.elect_of(x1), gs), BN(o2, M.elect_of(x2), gs) && CN(rest, gs), wx)
+  and_i(AL(ls, g <> gs), BN(self, e, g <> gs) && EX(self, g <> gs, x1, x2, rest),
+    al_mono(gv, gt, gc, l, k, ls, gs, and_l(AL(ls, gs), BN(self, e, gs) && EX(self, gs, x1, x2, rest), w)),
+    and_i(BN(self, e, g <> gs), EX(self, g <> gs, x1, x2, rest),
+      bn_mono(gv, gt, gc, l, k, self, e, gs, and_l(BN(self, e, gs), EX(self, gs, x1, x2, rest), wr)),
+      and_i(BN(o1, M.elect_of(x1), g <> gs), BN(o2, M.elect_of(x2), g <> gs) && CN(rest, g <> gs),
+        bn_mono(gv, gt, gc, l, k, o1, M.elect_of(x1), gs,
+          and_l(BN(o1, M.elect_of(x1), gs), BN(o2, M.elect_of(x2), gs) && CN(rest, gs), wx)),
+        and_i(BN(o2, M.elect_of(x2), g <> gs), CN(rest, g <> gs),
+          bn_mono(gv, gt, gc, l, k, o2, M.elect_of(x2), gs, and_l(BN(o2, M.elect_of(x2), gs), CN(rest, gs), wx2)),
+          cn_mono(gv, gt, gc, l, k, rest, gs, and_r(BN(o2, M.elect_of(x2), gs), CN(rest, gs), wx2))))))
+
+# Law 6, handler by handler
+# -------------------------
+# Each lemma follows one stage of a handler and carries EN through it, like
+# the law 2 lemmas.
+
+def e_set_elect(+self: M.Host, nd: M.Node, +gh: M.Ghost, +x: M.Elect, -x1: M.Node, -x2: M.Node,
+  -rest: List<&2, M.Msg>, hb: S.T(BN(self, x, ggs(gh))), w: EN(self, nd, gh, x1, x2, rest))
+  -> EN(self, M.set_elect(nd, x), gh, x1, x2, rest):
+  match nd:
+    case M.Node{d, M.Mem{r, ld, f, c, p, +e, pa, pb, pc}}:
+      eb_set(self, e, x, ggs(gh), gls(gh), x1, x2, rest, w, hb)
+
+def e_to_follower(-self: M.Host, nd: M.Node, -gh: M.Ghost, -ld: Maybe<&2, M.Host>, -x1: M.Node, -x2: M.Node,
+  -rest: List<&2, M.Msg>, w: EN(self, nd, gh, x1, x2, rest)) -> EN(self, M.to_follower(nd, ld), gh, x1, x2, rest):
+  match nd:
+    case M.Node{d, M.Mem{r, ld0, f, c, p, e, pa, pb, pc}}:
+      w
+
+def e_set_contact(-self: M.Host, nd: M.Node, -gh: M.Ghost, -h: M.Host, -x1: M.Node, -x2: M.Node,
+  -rest: List<&2, M.Msg>, w: EN(self, nd, gh, x1, x2, rest)) -> EN(self, M.set_contact(nd, h), gh, x1, x2, rest):
+  match nd:
+    case M.Node{d, M.Mem{r, ld, f, c, p, e, pa, pb, pc}}:
+      w
+
+def e_set_peer_of(-self: M.Host, nd: M.Node, -gh: M.Ghost, h: M.Host, -x: M.Peer, -x1: M.Node, -x2: M.Node,
+  -rest: List<&2, M.Msg>, w: EN(self, nd, gh, x1, x2, rest)) -> EN(self, M.set_peer_of(nd, h, x), gh, x1, x2, rest):
+  match nd h:
+    case M.Node{d, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} M.HA{}:
+      w
+    case M.Node{d, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} M.HB{}:
+      w
+    case M.Node{d, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} M.HC{}:
+      w
+
+def e_bf(-self: M.Host, nd: M.Node, -gh: M.Ghost, -t2: Nat, -ld: Maybe<&2, M.Host>, ok: Bool,
+  -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>, w: EN(self, nd, gh, x1, x2, rest))
+  -> EN(self, M.become_follower(nd, t2, ld, ok), gh, x1, x2, rest):
+  match nd ok:
+    case M.Node{M.Disk{t, v, l}, M.Mem{r, ld0, f, c, p, e, pa, pb, pc}} True{}:
+      w
+    case M.Node{M.Disk{t, v, l}, M.Mem{r, ld0, f, c, p, e, pa, pb, pc}} False{}:
+      w
+
+def e_commit_go(-self: M.Host, nd: M.Node, gh: M.Ghost, -c: Nat, -m1: Nat, good: Bool, -x1: M.Node, -x2: M.Node,
+  -rest: List<&2, M.Msg>, w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.commit_go(self, nd, gh, c, m1, good), x1, x2, rest):
+  match nd gh good:
+    case M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c0, p, e, pa, pb, pc}} M.Ghost{gs, ls, cs, tb} True{}:
+      w
+    case nd0 gh0 False{}:
+      w
+
+def e_advance(+self: M.Host, +nd: M.Node, gh: M.Ghost, -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>,
+  w: EN(self, nd, gh, x1, x2, rest)) -> EOut(self, M.advance_commit(self, nd, gh), x1, x2, rest):
+  e_commit_go(self, nd, gh,
+    M.mid(M.len(M.log_of(nd)), M.match_or0(M.peer_of(M.mem_of(nd), M.other1(self))),
+      M.match_or0(M.peer_of(M.mem_of(nd), M.other2(self)))),
+    M.match_or0(M.peer_of(M.mem_of(nd), M.other1(self))),
+    M.opt_eq(M.entry_term(M.log_of(nd), M.mid(M.len(M.log_of(nd)), M.match_or0(M.peer_of(M.mem_of(nd), M.other1(self))),
+      M.match_or0(M.peer_of(M.mem_of(nd), M.other2(self))))), Some{M.term_of(nd)}),
+    x1, x2, rest, w)
+
+# vote requests go to the other two laptops
+def cn_reqs(+self: M.Host, -pre: Bool, -t: Nat, -clog: List<&2, M.Entry>, -gs: List<&2, M.Grant>)
+  -> S.T(CN(M.vote_reqs(self, pre, t, clog), gs)):
+  and_i(Bool.not(M.Host.eq(self, M.other1(self))), Bool.not(M.Host.eq(self, M.other2(self))) && True{},
+    ne1(self), and_i(Bool.not(M.Host.eq(self, M.other2(self))), True{}, ne2(self), Unit{}))
+
+# Timeout
+def e_timeout_go(+self: M.Host, +nd: M.Node, +gh: M.Ghost, busy: Bool, -x1: M.Node, -x2: M.Node,
+  -rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.timeout_go(self, nd, gh, busy), x1, x2, rest):
+  match busy:
+    case True{}:
+      w
+    case False{}:
+      +x = {M.PreVoting{1n+M.term_of(nd), 0n, False{}} : M.Elect}
+      and_i(CN(M.vote_reqs(self, True{}, 1n+M.term_of(nd), M.log_of(nd)), ggs(gh)),
+        EB(self, M.elect_of(M.set_elect(nd, x)), ggs(gh), gls(gh), x1, x2, rest),
+        cn_reqs(self, True{}, 1n+M.term_of(nd), M.log_of(nd), ggs(gh)),
+        e_set_elect(self, nd, gh, x, x1, x2, rest, Unit{}, w))
+
+def e_timeout(+self: M.Host, +nd: M.Node, +gh: M.Ghost, -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>,
+  +w: EN(self, nd, gh, x1, x2, rest)) -> EOut(self, M.on_timeout(self, nd, gh), x1, x2, rest):
+  e_timeout_go(self, nd, gh, M.is_leader(M.role_of(nd)) || Bool.not(M.is_idle(M.elect_of(nd))), x1, x2, rest, w)
+
+# Campaign: term+1, then a vote for itself, and it starts counting votes
+def bn_own(+c: M.Host, +t: Nat, +l: List<&2, M.Entry>, +k: List<&2, M.Entry>, +gs: List<&2, M.Grant>)
+  -> S.T(BN(c, M.Voting{t, []}, M.Grant{c, t, c, l, k} <> gs)):
+  and_i(has_grant(M.Grant{c, t, c, l, k} <> gs, c, t, c), True{}, hg_own(c, t, c, l, k, gs), Unit{})
+
+def e_campaign_vote(+self: M.Host, nd: M.Node, gh: M.Ghost, ok_vote: Bool, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.campaign_vote(self, M.set_term(nd, 1n+M.term_of(nd), True{}), gh, ok_vote), x1, x2, rest):
+  match nd gh ok_vote:
+    case M.Node{M.Disk{+t, v, +l}, M.Mem{r, ld, f, c, p, +e, pa, pb, pc}} M.Ghost{+gs, +ls, cs, tb} True{}:
+      +t1 = {1n+t : Nat}
+      +gs1 = {M.Grant{self, t1, self, l, l} <> gs : List<&2, M.Grant>}
+      and_i(CN(M.vote_reqs(self, False{}, t1, l), gs1), EB(self, M.Voting{t1, []}, gs1, ls, x1, x2, rest),
+        cn_reqs(self, False{}, t1, l, gs1),
+        eb_set(self, e, M.Voting{t1, []}, gs1, ls, x1, x2, rest,
+          eb_mono(self, t1, self, l, l, self, e, gs, ls, x1, x2, rest, w),
+          bn_own(self, t1, l, l, gs)))
+    case M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} gh0 False{}:
+      w
+
+def e_campaign_store(+self: M.Host, nd: M.Node, gh: M.Ghost, ok_term: Bool, ok_vote: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.campaign_store(self, nd, gh, ok_term, ok_vote), x1, x2, rest):
+  match ok_term:
+    case True{}:
+      e_campaign_vote(self, nd, gh, ok_vote, x1, x2, rest, w)
+    case False{}:
+      w
+
+def e_campaign_run(+self: M.Host, nd: M.Node, gh: M.Ghost, ok_term: Bool, ok_vote: Bool, go: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.campaign_run(self, nd, gh, ok_term, ok_vote, go), x1, x2, rest):
+  match go:
+    case True{}:
+      e_campaign_store(self, nd, gh, ok_term, ok_vote, x1, x2, rest, w)
+    case False{}:
+      w
+
+def e_campaign_go(+self: M.Host, +nd: M.Node, +gh: M.Ghost, ok_term: Bool, ok_vote: Bool, e: M.Elect,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.campaign_go(self, nd, gh, ok_term, ok_vote, e), x1, x2, rest):
+  match e:
+    case M.PreVoting{t, +g, +leads}:
+      e_campaign_run(self, M.set_elect(nd, M.Idle{}), gh, ok_term, ok_vote,
+        (M.is_follower(M.role_of(nd)) && Bool.not(M.alive(M.mem_of(nd))))
+          && (Bool.not(leads) && Nat.is_ge(1n+g, 2n)),
+        x1, x2, rest, e_set_elect(self, nd, gh, M.Idle{}, x1, x2, rest, Unit{}, w))
+    case M.Idle{}:
+      w
+    case M.Voting{t, vs}:
+      w
+
+def e_campaign(+self: M.Host, +nd: M.Node, +gh: M.Ghost, ok_term: Bool, ok_vote: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.on_campaign(self, nd, gh, ok_term, ok_vote), x1, x2, rest):
+  e_campaign_go(self, nd, gh, ok_term, ok_vote, M.elect_of(nd), x1, x2, rest, w)
+
+# EndVote: a win needs the laptop's own vote and one more, both in its term
+def other_vote(self: M.Host, v: M.Host, +t: Nat, +gs: List<&2, M.Grant>,
+  hne: S.T(Bool.not(M.Host.eq(v, self))), hg: S.T(has_grant(gs, v, t, self)))
+  -> S.T(has_grant(gs, M.other1(self), t, self) || has_grant(gs, M.other2(self), t, self)):
+  match self v:
+    case M.HA{} M.HA{}:
+      Empty.absurd(S.T(has_grant(gs, M.HB{}, t, M.HA{}) || has_grant(gs, M.HC{}, t, M.HA{})), hne)
+    case M.HA{} M.HB{}:
+      or_l(has_grant(gs, M.HB{}, t, M.HA{}), has_grant(gs, M.HC{}, t, M.HA{}), hg)
+    case M.HA{} M.HC{}:
+      or_r(has_grant(gs, M.HB{}, t, M.HA{}), has_grant(gs, M.HC{}, t, M.HA{}), hg)
+    case M.HB{} M.HA{}:
+      or_l(has_grant(gs, M.HA{}, t, M.HB{}), has_grant(gs, M.HC{}, t, M.HB{}), hg)
+    case M.HB{} M.HB{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, t, M.HB{}) || has_grant(gs, M.HC{}, t, M.HB{})), hne)
+    case M.HB{} M.HC{}:
+      or_r(has_grant(gs, M.HA{}, t, M.HB{}), has_grant(gs, M.HC{}, t, M.HB{}), hg)
+    case M.HC{} M.HA{}:
+      or_l(has_grant(gs, M.HA{}, t, M.HC{}), has_grant(gs, M.HB{}, t, M.HC{}), hg)
+    case M.HC{} M.HB{}:
+      or_r(has_grant(gs, M.HA{}, t, M.HC{}), has_grant(gs, M.HB{}, t, M.HC{}), hg)
+    case M.HC{} M.HC{}:
+      Empty.absurd(S.T(has_grant(gs, M.HA{}, t, M.HC{}) || has_grant(gs, M.HB{}, t, M.HC{})), hne)
+
+def won_hg(+self: M.Host, +t: Nat, vs: List<&2, M.Host>, +gs: List<&2, M.Grant>,
+  +hb: S.T(BN(self, M.Voting{t, vs}, gs)), hn: S.T(Nat.is_ge(1n+M.hlen(vs), 2n))) -> S.T(HG(gs, self, t)):
+  match vs:
+    case Nil{}:
+      Empty.absurd(S.T(HG(gs, self, t)), hn)
+    case +v <> +r:
+      +hv = and_l(Bool.not(M.Host.eq(v, self)) && has_grant(gs, v, t, self), VS(self, t, r, gs),
+              and_r(has_grant(gs, self, t, self), VS(self, t, v <> r, gs), hb))
+      and_i(has_grant(gs, self, t, self), has_grant(gs, M.other1(self), t, self) || has_grant(gs, M.other2(self), t, self),
+        and_l(has_grant(gs, self, t, self), VS(self, t, v <> r, gs), hb),
+        other_vote(self, v, t, gs, and_l(Bool.not(M.Host.eq(v, self)), has_grant(gs, v, t, self), hv),
+          and_r(Bool.not(M.Host.eq(v, self)), has_grant(gs, v, t, self), hv)))
+
+def hg_at(-gs: List<&2, M.Grant>, -c: M.Host, -t: Nat, -t0: Nat, e: {t == t0 : Nat}, w: S.T(HG(gs, c, t)))
+  -> S.T(HG(gs, c, t0)):
+  %e : S.T(HG(gs, c, _))
+  w
+
+def won_at(+self: M.Host, +r: M.Role, +t0: Nat, +t: Nat, +vs: List<&2, M.Host>, +gs: List<&2, M.Grant>,
+  +hb: S.T(BN(self, M.Voting{t, vs}, gs)))
+  -> S.T(S.imp((M.is_candidate(r) && Nat.is_eq(t0, t)) && Nat.is_ge(1n+M.hlen(vs), 2n), HG(gs, self, t0))):
+  imp_from((M.is_candidate(r) && Nat.is_eq(t0, t)) && Nat.is_ge(1n+M.hlen(vs), 2n), HG(gs, self, t0),
+    +y => hg_at(gs, self, t, t0,
+      eq_sound(t, t0, eq_sym(t0, t, and_r(M.is_candidate(r), Nat.is_eq(t0, t),
+        and_l(M.is_candidate(r) && Nat.is_eq(t0, t), Nat.is_ge(1n+M.hlen(vs), 2n), y)))),
+      won_hg(self, t, vs, gs, hb, and_r(M.is_candidate(r) && Nat.is_eq(t0, t), Nat.is_ge(1n+M.hlen(vs), 2n), y))))
+
+def e_endvote_won(+self: M.Host, nd: M.Node, gh: M.Ghost, ok: Bool, won: Bool, cand: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  hw: S.T(S.imp(won, HG(ggs(gh), self, M.term_of(nd)))), +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.endvote_won(self, nd, gh, ok, won, cand), x1, x2, rest):
+  match nd gh ok won cand:
+    case M.Node{M.Disk{+t, v, +l}, M.Mem{r, ld, f, c, p, +e, pa, pb, pc}} M.Ghost{+gs, +ls, cs, tb} True{} True{} c0:
+      eb_lead(self, e, gs, ls, x1, x2, rest, self, t, l, hw, w)
+    case M.Node{M.Disk{+t, v, +l}, M.Mem{r, ld, f, c, p, +e, pa, pb, pc}} M.Ghost{+gs, +ls, cs, tb} False{} True{} c0:
+      eb_lead(self, e, gs, ls, x1, x2, rest, self, t, l, hw, w)
+    case M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} gh0 o False{} True{}:
+      w
+    case M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} gh0 o False{} False{}:
+      w
+
+def e_endvote_go(+self: M.Host, nd: M.Node, +gh: M.Ghost, ok: Bool, e: M.Elect,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, hb: S.T(BN(self, e, ggs(gh))),
+  +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.endvote_go(self, nd, gh, ok, e), x1, x2, rest):
+  match nd e:
+    case M.Node{M.Disk{+t0, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e0, +pa, +pb, +pc}} M.Voting{+t, +vs}:
+      +nd0 = {M.Node{M.Disk{t0, v, l}, M.Mem{r, ld, f, c, p, e0, pa, pb, pc}} : M.Node}
+      e_endvote_won(self, M.set_elect(nd0, M.Idle{}), gh, ok,
+        (M.is_candidate(r) && Nat.is_eq(t0, t)) && Nat.is_ge(1n+M.hlen(vs), 2n),
+        M.is_candidate(r) && Nat.is_eq(t0, t),
+        x1, x2, rest, won_at(self, r, t0, t, vs, ggs(gh), hb),
+        e_set_elect(self, nd0, gh, M.Idle{}, x1, x2, rest, Unit{}, w))
+    case nd1 M.Idle{}:
+      w
+    case nd1 M.PreVoting{t, g, leads}:
+      w
+
+# Send, ClientWrite, the leader's own events, Expire, Crash
+def e_send_go(-self: M.Host, -nd: M.Node, -gh: M.Ghost, -to: M.Host, -k: Nat, go: Bool,
+  -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>, w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.send_go(self, nd, gh, to, k, go), x1, x2, rest):
+  match go:
+    case True{}:
+      w
+    case False{}:
+      w
+
+def e_write_go(-self: M.Host, nd: M.Node, gh: M.Ghost, -req: Nat, go: Bool, -x1: M.Node, -x2: M.Node,
+  -rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest)) -> EOut(self, M.write_go(nd, gh, req, go), x1, x2, rest):
+  match nd gh go:
+    case M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} M.Ghost{gs, ls, cs, tb} True{}:
+      w
+    case nd0 gh0 False{}:
+      w
+
+def e_confirm_go(+self: M.Host, nd: M.Node, gh: M.Ghost, lead: Bool, p: Maybe<&2, M.Entry>,
+  -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.confirm_go(self, nd, gh, lead, p), x1, x2, rest):
+  match nd lead p:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p0, +e, +pa, +pb, +pc}} True{} Some{+x}:
+      e_advance(self,
+        M.set_pending(M.set_log(M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p0, e, pa, pb, pc}}, x <> l), None{}),
+        gh, x1, x2, rest, w)
+    case nd0 True{} None{}:
+      w
+    case nd0 False{} p1:
+      w
+
+def e_fail_go(-self: M.Host, nd: M.Node, -gh: M.Ghost, ok: Bool, go: Bool, -x1: M.Node, -x2: M.Node,
+  -rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest)) -> EOut(self, M.fail_go(nd, gh, ok, go), x1, x2, rest):
+  match nd go:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}} True{}:
+      e_bf(self, M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}}, gh, 1n+t, None{}, ok, x1, x2, rest, w)
+    case nd0 False{}:
+      w
+
+def e_lead_go(+self: M.Host, +nd: M.Node, gh: M.Ghost, go: Bool, -x1: M.Node, -x2: M.Node,
+  -rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest)) -> EOut(self, M.lead_go(self, nd, gh, go), x1, x2, rest):
+  match go:
+    case True{}:
+      e_advance(self, nd, gh, x1, x2, rest, w)
+    case False{}:
+      w
+
+def e_stepdown_go(-self: M.Host, nd: M.Node, -gh: M.Ghost, go: Bool, -x1: M.Node, -x2: M.Node,
+  -rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest)) -> EOut(self, M.stepdown_go(nd, gh, go), x1, x2, rest):
+  match nd go:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}} True{}:
+      e_bf(self, M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}}, gh, t, None{}, True{}, x1, x2, rest, w)
+    case nd0 False{}:
+      w
+
+def e_noanswer_go(-self: M.Host, +nd: M.Node, -gh: M.Ghost, +to: M.Host, go: Bool, -x1: M.Node, -x2: M.Node,
+  -rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest)) -> EOut(self, M.noanswer_go(nd, gh, to, go), x1, x2, rest):
+  match go:
+    case True{}:
+      e_set_peer_of(self, nd, gh, to, M.Peer{None{}, M.peer_resync(M.peer_of(M.mem_of(nd), to))}, x1, x2, rest, w)
+    case False{}:
+      w
+
+def e_expire(-self: M.Host, nd: M.Node, -gh: M.Ghost, -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>,
+  w: EN(self, nd, gh, x1, x2, rest)) -> EOut(self, M.skip(M.set_quiet(nd), gh), x1, x2, rest):
+  match nd:
+    case M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}}:
+      w
+
+def e_crash(+self: M.Host, nd: M.Node, +gh: M.Ghost, -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>,
+  w: EN(self, nd, gh, x1, x2, rest)) -> EOut(self, M.skip(M.Node{M.disk_of(nd), M.fresh_mem()}, gh), x1, x2, rest):
+  match nd:
+    case M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, +e, pa, pb, pc}}:
+      eb_set(self, e, M.Idle{}, ggs(gh), gls(gh), x1, x2, rest, w, Unit{})
+
+def e_handle(+self: M.Host, +nd: M.Node, +gh: M.Ghost, inp: M.Inp, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest)) -> EOut(self, M.handle(self, nd, gh, inp), x1, x2, rest):
+  match inp:
+    case M.Timeout{}:
+      e_timeout(self, nd, gh, x1, x2, rest, w)
+    case M.Campaign{ok_term, ok_vote}:
+      e_campaign(self, nd, gh, ok_term, ok_vote, x1, x2, rest, w)
+    case M.EndVote{ok}:
+      e_endvote_go(self, nd, gh, ok, M.elect_of(nd), x1, x2, rest,
+        eb_bself(self, M.elect_of(nd), ggs(gh), gls(gh), x1, x2, rest, w), w)
+    case M.Send{to, k}:
+      e_send_go(self, nd, gh, to, k, M.is_leader(M.role_of(nd)) && Bool.not(M.Host.eq(to, self)), x1, x2, rest, w)
+    case M.ClientWrite{req}:
+      e_write_go(self, nd, gh, req,
+        (M.is_leader(M.role_of(nd)) && M.is_none_entry(M.pending_of(nd))) && Bool.not(M.has_req(M.log_of(nd), req)),
+        x1, x2, rest, w)
+    case M.ConfirmOk{}:
+      e_confirm_go(self, nd, gh, M.is_leader(M.role_of(nd)), M.pending_of(nd), x1, x2, rest, w)
+    case M.ConfirmFail{ok}:
+      e_fail_go(self, nd, gh, ok, M.is_leader(M.role_of(nd)) && Bool.not(M.is_none_entry(M.pending_of(nd))),
+        x1, x2, rest, w)
+    case M.Advance{}:
+      e_lead_go(self, nd, gh, M.is_leader(M.role_of(nd)), x1, x2, rest, w)
+    case M.StepDown{}:
+      e_stepdown_go(self, nd, gh, M.is_leader(M.role_of(nd)), x1, x2, rest, w)
+    case M.NoAnswer{to}:
+      e_noanswer_go(self, nd, gh, to, M.is_leader(M.role_of(nd)), x1, x2, rest, w)
+    case M.Expire{}:
+      e_expire(self, nd, gh, x1, x2, rest, w)
+    case M.Crash{}:
+      e_crash(self, nd, gh, x1, x2, rest, w)
+
+# handle_vote: only vote_store adds a vote, and its answer carries it. hn:
+# the request came from another laptop.
+def e_vote_store(+self: M.Host, nd: M.Node, gh: M.Ghost, +from: M.Host, +asked: Nat,
+  +clog: List<&2, M.Entry>, stored: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  hn: S.T(Bool.not(M.Host.eq(from, self))), +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.vote_store(self, nd, gh, from, asked, clog, stored), x1, x2, rest):
+  match nd gh stored:
+    case M.Node{M.Disk{t, v, +l}, M.Mem{r, ld, f, c, p, +e, pa, pb, pc}} M.Ghost{+gs, +ls, cs, tb} True{}:
+      +gs1 = {M.Grant{self, asked, from, l, clog} <> gs : List<&2, M.Grant>}
+      and_i(CN([M.VoteRep{self, from, False{}, asked, asked, True{}, None{}}], gs1), EB(self, e, gs1, ls, x1, x2, rest),
+        and_i(Bool.not(M.Host.eq(self, from)) && has_grant(gs1, self, asked, from), True{},
+          and_i(Bool.not(M.Host.eq(self, from)), has_grant(gs1, self, asked, from),
+            neq_sym(from, self, hn), hg_own(self, asked, from, l, clog, gs)),
+          Unit{}),
+        eb_mono(self, asked, from, l, clog, self, e, gs, ls, x1, x2, rest, w))
+    case nd0 gh0 False{}:
+      w
+
+def e_vote_check(+self: M.Host, +nd: M.Node, gh: M.Ghost, +from: M.Host, +asked: Nat,
+  +clog: List<&2, M.Entry>, +ok2: Bool, can: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  hn: S.T(Bool.not(M.Host.eq(from, self))), +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.vote_check(self, nd, gh, from, asked, clog, ok2, can), x1, x2, rest):
+  match can:
+    case True{}:
+      e_vote_store(self, nd, gh, from, asked, clog, ok2 && Nat.is_eq(M.term_of(nd), asked), x1, x2, rest, hn, w)
+    case False{}:
+      w
+
+def e_vote_stale(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +asked: Nat,
+  +clog: List<&2, M.Entry>, +ok1: Bool, +ok2: Bool, +utd: Bool, stale: Bool, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, hn: S.T(Bool.not(M.Host.eq(from, self))), +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.vote_stale(self, nd, gh, from, asked, clog, ok1, ok2, utd, stale), x1, x2, rest):
+  match stale:
+    case True{}:
+      w
+    case False{}:
+      +up = Nat.is_gt(asked, M.term_of(nd))
+      +nd1 = Bool.pick(M.Node, up, M.become_follower(nd, asked, None{}, ok1), nd)
+      e_vote_check(self, nd1, gh, from, asked, clog, ok2,
+        utd && M.vote_free(M.voted_for(M.vote_of(nd1), asked), from), x1, x2, rest, hn,
+        pick_case(M.Node, z => EN(self, z, gh, x1, x2, rest), up, M.become_follower(nd, asked, None{}, ok1), nd,
+          +hc => e_bf(self, nd, gh, asked, None{}, ok1, x1, x2, rest, w),
+          +hn2 => w))
+
+def e_vote_pre(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, pre: Bool, +asked: Nat,
+  +clog: List<&2, M.Entry>, +ok1: Bool, +ok2: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  hn: S.T(Bool.not(M.Host.eq(from, self))), +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.vote_pre(self, nd, gh, from, pre, asked, clog, ok1, ok2), x1, x2, rest):
+  match pre:
+    case True{}:
+      w
+    case False{}:
+      e_vote_stale(self, nd, gh, from, asked, clog, ok1, ok2,
+        M.up_to_date(M.head_epoch(clog), M.len(clog), M.log_of(nd)), Nat.is_lt(asked, M.term_of(nd)),
+        x1, x2, rest, hn, w)
+
+# a live leader's answer grants nothing
+def e_alive_rep(-self: M.Host, -nd: M.Node, -gh: M.Ghost, -from: M.Host, pre: Bool, -asked: Nat,
+  -l: M.Host, -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>, w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.Out{nd, [M.VoteRep{self, from, pre, asked, M.term_of(nd), False{}, Some{l}}], gh}, x1, x2, rest):
+  match pre:
+    case True{}:
+      w
+    case False{}:
+      w
+
+def e_vote_alive(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +pre: Bool, +asked: Nat,
+  +clog: List<&2, M.Entry>, +ok1: Bool, +ok2: Bool, live: Bool, ld: Maybe<&2, M.Host>,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, hn: S.T(Bool.not(M.Host.eq(from, self))),
+  +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.vote_alive(self, nd, gh, from, pre, asked, clog, ok1, ok2, live, ld), x1, x2, rest):
+  match live ld:
+    case True{} Some{l}:
+      e_alive_rep(self, nd, gh, from, pre, asked, l, x1, x2, rest, w)
+    case True{} None{}:
+      e_vote_pre(self, nd, gh, from, pre, asked, clog, ok1, ok2, x1, x2, rest, hn, w)
+    case False{} ld0:
+      e_vote_pre(self, nd, gh, from, pre, asked, clog, ok1, ok2, x1, x2, rest, hn, w)
+
+def e_vote(+self: M.Host, nd: M.Node, +gh: M.Ghost, +from: M.Host, +pre: Bool, +asked: Nat,
+  +clog: List<&2, M.Entry>, +ok1: Bool, +ok2: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  hn: S.T(Bool.not(M.Host.eq(from, self))), +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.handle_vote(self, nd, gh, from, pre, asked, clog, ok1, ok2), x1, x2, rest):
+  match nd:
+    case M.Node{+d, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}}:
+      e_vote_alive(self, M.Node{d, M.Mem{r, ld, f, c, p, e, pa, pb, pc}}, gh, from, pre, asked, clog, ok1, ok2,
+        M.alive(M.Mem{r, ld, f, c, p, e, pa, pb, pc}), ld, x1, x2, rest, hn, w)
+
+# answers to (pre-)votes: a counted vote has a vote behind it
+def e_prerep_count(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +rterm: Nat, +granted: Bool, +ok1: Bool,
+  +t: Nat, +g: Nat, +leads: Bool, higher: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.prerep_count(nd, gh, rterm, granted, ok1, t, g, leads, higher), x1, x2, rest):
+  match higher:
+    case True{}:
+      e_bf(self, nd, gh, rterm, None{}, ok1, x1, x2, rest, w)
+    case False{}:
+      e_set_elect(self, nd, gh, M.PreVoting{t, Bool.pick(Nat, granted, 1n+g, g), leads}, x1, x2, rest, Unit{}, w)
+
+def e_prerep_leads(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +rterm: Nat, +granted: Bool, +ok1: Bool,
+  +t: Nat, +g: Nat, +leads: Bool, someone: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.prerep_leads(nd, gh, rterm, granted, ok1, t, g, leads, someone), x1, x2, rest):
+  match someone:
+    case True{}:
+      e_set_elect(self, M.become_follower(nd, rterm, None{}, ok1), gh, M.PreVoting{t, g, True{}}, x1, x2, rest, Unit{},
+        e_bf(self, nd, gh, rterm, None{}, ok1, x1, x2, rest, w))
+    case False{}:
+      e_prerep_count(self, nd, gh, rterm, granted, ok1, t, g, leads, Nat.is_gt(rterm, M.term_of(nd)), x1, x2, rest, w)
+
+def e_prerep_mine(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +rterm: Nat, +granted: Bool,
+  +ldr: Maybe<&2, M.Host>, +ok1: Bool, +t: Nat, +g: Nat, +leads: Bool, mine: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.prerep_mine(self, nd, gh, rterm, granted, ldr, ok1, t, g, leads, mine), x1, x2, rest):
+  match mine:
+    case True{}:
+      e_prerep_leads(self, nd, gh, rterm, granted, ok1, t, g, leads,
+        M.leads_other(self, ldr) && Nat.is_ge(rterm, M.term_of(nd)), x1, x2, rest, w)
+    case False{}:
+      w
+
+def bn_count(+self: M.Host, +from: M.Host, +t: Nat, +vs: List<&2, M.Host>, +granted: Bool, +gs: List<&2, M.Grant>,
+  +hb: S.T(BN(self, M.Voting{t, vs}, gs)),
+  hv: S.T(S.imp(granted, Bool.not(M.Host.eq(from, self)) && has_grant(gs, from, t, self))))
+  -> S.T(BN(self, M.Voting{t, Bool.pick(List<&2, M.Host>, granted, from <> vs, vs)}, gs)):
+  pick_case(List<&2, M.Host>, z => S.T(BN(self, M.Voting{t, z}, gs)), granted, from <> vs, vs,
+    +y => and_i(has_grant(gs, self, t, self), VS(self, t, from <> vs, gs),
+      and_l(has_grant(gs, self, t, self), VS(self, t, vs, gs), hb),
+      and_i(Bool.not(M.Host.eq(from, self)) && has_grant(gs, from, t, self), VS(self, t, vs, gs),
+        imp_e(granted, Bool.not(M.Host.eq(from, self)) && has_grant(gs, from, t, self), hv, y),
+        and_r(has_grant(gs, self, t, self), VS(self, t, vs, gs), hb))),
+    +n => hb)
+
+def e_voterep_count(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +rterm: Nat, +granted: Bool,
+  +ok1: Bool, +t: Nat, +vs: List<&2, M.Host>, higher: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  hb: S.T(BN(self, M.Voting{t, vs}, ggs(gh))),
+  hv: S.T(S.imp(granted, Bool.not(M.Host.eq(from, self)) && has_grant(ggs(gh), from, t, self))),
+  +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.voterep_count(nd, gh, from, rterm, granted, ok1, t, vs, higher), x1, x2, rest):
+  match higher:
+    case True{}:
+      e_bf(self, nd, gh, rterm, None{}, ok1, x1, x2, rest, w)
+    case False{}:
+      e_set_elect(self, nd, gh, M.Voting{t, Bool.pick(List<&2, M.Host>, granted, from <> vs, vs)}, x1, x2, rest,
+        bn_count(self, from, t, vs, granted, ggs(gh), hb, hv), w)
+
+def e_voterep_leads(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +rterm: Nat, +granted: Bool,
+  +ok1: Bool, +t: Nat, +vs: List<&2, M.Host>, someone: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  hb: S.T(BN(self, M.Voting{t, vs}, ggs(gh))),
+  hv: S.T(S.imp(granted, Bool.not(M.Host.eq(from, self)) && has_grant(ggs(gh), from, t, self))),
+  +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.voterep_leads(nd, gh, from, rterm, granted, ok1, t, vs, someone), x1, x2, rest):
+  match someone:
+    case True{}:
+      e_bf(self, nd, gh, rterm, None{}, ok1, x1, x2, rest, w)
+    case False{}:
+      e_voterep_count(self, nd, gh, from, rterm, granted, ok1, t, vs, Nat.is_gt(rterm, M.term_of(nd)),
+        x1, x2, rest, hb, hv, w)
+
+def e_voterep_mine(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +rterm: Nat, +granted: Bool,
+  +ldr: Maybe<&2, M.Host>, +ok1: Bool, +t: Nat, +vs: List<&2, M.Host>, mine: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, hb: S.T(BN(self, M.Voting{t, vs}, ggs(gh))),
+  hv: S.T(S.imp(mine, S.imp(granted, Bool.not(M.Host.eq(from, self)) && has_grant(ggs(gh), from, t, self)))),
+  +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.voterep_mine(self, nd, gh, from, rterm, granted, ldr, ok1, t, vs, mine), x1, x2, rest):
+  match mine:
+    case True{}:
+      e_voterep_leads(self, nd, gh, from, rterm, granted, ok1, t, vs,
+        M.leads_other(self, ldr) && Nat.is_ge(rterm, M.term_of(nd)), x1, x2, rest, hb, hv, w)
+    case False{}:
+      w
+
+def rep_at(-from: M.Host, -self: M.Host, -asked: Nat, -t: Nat, -gs: List<&2, M.Grant>, e: {asked == t : Nat},
+  w: S.T(Bool.not(M.Host.eq(from, self)) && has_grant(gs, from, asked, self)))
+  -> S.T(Bool.not(M.Host.eq(from, self)) && has_grant(gs, from, t, self)):
+  %e : S.T(Bool.not(M.Host.eq(from, self)) && has_grant(gs, from, _, self))
+  w
+
+# an answer counts only in its own round: a vote (not a pre-vote) for the term asked
+def mine_rep(+pre: Bool, +granted: Bool, +from: M.Host, +self: M.Host, +asked: Nat, +t: Nat, +gs: List<&2, M.Grant>,
+  hm: S.T(crep(pre, granted, from, self, asked, gs)))
+  -> S.T(S.imp(Bool.not(pre) && Nat.is_eq(asked, t),
+       S.imp(granted, Bool.not(M.Host.eq(from, self)) && has_grant(gs, from, t, self)))):
+  imp_from(Bool.not(pre) && Nat.is_eq(asked, t),
+    S.imp(granted, Bool.not(M.Host.eq(from, self)) && has_grant(gs, from, t, self)),
+    +y => imp_from(granted, Bool.not(M.Host.eq(from, self)) && has_grant(gs, from, t, self),
+      +g => rep_at(from, self, asked, t, gs, eq_sound(asked, t, and_r(Bool.not(pre), Nat.is_eq(asked, t), y)),
+        imp_e(Bool.not(pre) && granted, Bool.not(M.Host.eq(from, self)) && has_grant(gs, from, asked, self), hm,
+          and_i(Bool.not(pre), granted, and_l(Bool.not(pre), Nat.is_eq(asked, t), y), g)))))
+
+def e_vote_rep_go(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +pre: Bool, +asked: Nat,
+  +rterm: Nat, +granted: Bool, +ldr: Maybe<&2, M.Host>, +ok1: Bool, e: M.Elect,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, hb: S.T(BN(self, e, ggs(gh))),
+  hm: S.T(crep(pre, granted, from, self, asked, ggs(gh))), +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.on_vote_rep_go(self, nd, gh, from, pre, asked, rterm, granted, ldr, ok1, e), x1, x2, rest):
+  match e:
+    case M.Idle{}:
+      w
+    case M.PreVoting{+t, +g, +leads}:
+      e_prerep_mine(self, nd, gh, rterm, granted, ldr, ok1, t, g, leads, pre && Nat.is_eq(asked, t), x1, x2, rest, w)
+    case M.Voting{+t, +vs}:
+      e_voterep_mine(self, nd, gh, from, rterm, granted, ldr, ok1, t, vs,
+        Bool.not(pre) && Nat.is_eq(asked, t), x1, x2, rest, hb,
+        mine_rep(pre, granted, from, self, asked, t, ggs(gh), hm), w)
+
+# handle_append
+def e_append_done(-self: M.Host, nd: M.Node, -gh: M.Ghost, -from: M.Host, -their: Nat, res: M.AppRes,
+  -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.append_done(self, nd, gh, from, their, res), x1, x2, rest):
+  match nd res:
+    case M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} M.AppRes{rok, rr, xs}:
+      w
+
+def e_append_resync(-self: M.Host, +nd: M.Node, -gh: M.Ghost, -from: M.Host, -their: Nat, +prev: Nat,
+  +pid: Maybe<&2, Nat>, +es: List<&2, M.Entry>, +ok2: Bool, resync: Bool,
+  -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.append_resync(self, nd, gh, from, their, prev, pid, es, ok2, resync), x1, x2, rest):
+  match resync:
+    case True{}:
+      w
+    case False{}:
+      e_append_done(self, nd, gh, from, their,
+        M.append_from_leader(M.log_of(nd), M.term_of(nd), prev, pid, es, ok2), x1, x2, rest, w)
+
+def e_append_stored(-self: M.Host, +nd: M.Node, -gh: M.Ghost, +from: M.Host, -their: Nat, +prev: Nat,
+  +pid: Maybe<&2, Nat>, +es: List<&2, M.Entry>, +resync: Bool, +ok2: Bool, notstored: Bool,
+  -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.append_stored(self, nd, gh, from, their, prev, pid, es, resync, ok2, notstored), x1, x2, rest):
+  match notstored:
+    case True{}:
+      w
+    case False{}:
+      e_append_resync(self, M.set_contact(nd, from), gh, from, their, prev, pid, es, ok2, resync, x1, x2, rest,
+        e_set_contact(self, nd, gh, from, x1, x2, rest, w))
+
+def e_append_stale(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +their: Nat, +prev: Nat,
+  +pid: Maybe<&2, Nat>, +es: List<&2, M.Entry>, +resync: Bool, +ok1: Bool, +ok2: Bool, stale: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.append_stale(self, nd, gh, from, their, prev, pid, es, resync, ok1, ok2, stale), x1, x2, rest):
+  match stale:
+    case True{}:
+      w
+    case False{}:
+      +need = (Bool.not(M.is_follower(M.role_of(nd))) || Bool.not(M.leader_is(M.leader_of(nd), from)))
+                || Nat.is_gt(their, M.term_of(nd))
+      +nd1 = Bool.pick(M.Node, need, M.become_follower(nd, their, Some{from}, ok1), nd)
+      e_append_stored(self, nd1, gh, from, their, prev, pid, es, resync, ok2, Nat.is_lt(M.term_of(nd1), their),
+        x1, x2, rest,
+        pick_case(M.Node, z => EN(self, z, gh, x1, x2, rest), need, M.become_follower(nd, their, Some{from}, ok1), nd,
+          hc => e_bf(self, nd, gh, their, Some{from}, ok1, x1, x2, rest, w),
+          hn => w))
+
+# the leader reads an append's answer
+def e_rep_cont(-self: M.Host, +nd: M.Node, -gh: M.Ghost, +from: M.Host, -hseq: Nat, -r: M.Reason, cont: Bool,
+  -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.rep_cont(nd, gh, from, hseq, r, cont), x1, x2, rest):
+  match cont:
+    case True{}:
+      e_set_peer_of(self, nd, gh, from, M.Peer{Some{hseq}, M.peer_resync(M.peer_of(M.mem_of(nd), from))}, x1, x2, rest, w)
+    case False{}:
+      e_set_peer_of(self, nd, gh, from, M.Peer{None{}, M.is_behind(r) || M.is_diverged(r)}, x1, x2, rest, w)
+
+def e_rep_ok(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +hseq: Nat, +r: M.Reason,
+  +hid: Maybe<&2, Nat>, ok: Bool, -x1: M.Node, -x2: M.Node, -rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.rep_ok(self, nd, gh, from, hseq, r, hid, ok), x1, x2, rest):
+  match ok:
+    case True{}:
+      e_advance(self, M.set_peer_of(nd, from, M.Peer{Some{hseq}, False{}}), gh, x1, x2, rest,
+        e_set_peer_of(self, nd, gh, from, M.Peer{Some{hseq}, False{}}, x1, x2, rest, w))
+    case False{}:
+      e_rep_cont(self, nd, gh, from, hseq, r, M.is_behind(r) && M.can_continue(M.log_of(nd), hseq, hid), x1, x2, rest, w)
+
+def e_rep_higher(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +rterm: Nat, +ok: Bool,
+  +r: M.Reason, +hseq: Nat, +hid: Maybe<&2, Nat>, +ok1: Bool, higher: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.rep_higher(self, nd, gh, from, rterm, ok, r, hseq, hid, ok1, higher), x1, x2, rest):
+  match higher:
+    case True{}:
+      e_bf(self, nd, gh, rterm, None{}, ok1, x1, x2, rest, w)
+    case False{}:
+      e_rep_ok(self, nd, gh, from, hseq, r, hid, ok, x1, x2, rest, w)
+
+def e_rep_mine(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +rterm: Nat, +ok: Bool,
+  +r: M.Reason, +hseq: Nat, +hid: Maybe<&2, Nat>, +ok1: Bool, mine: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: EN(self, nd, gh, x1, x2, rest))
+  -> EOut(self, M.rep_mine(self, nd, gh, from, rterm, ok, r, hseq, hid, ok1, mine), x1, x2, rest):
+  match mine:
+    case True{}:
+      e_rep_higher(self, nd, gh, from, rterm, ok, r, hseq, hid, ok1, Nat.is_gt(rterm, M.term_of(nd)), x1, x2, rest, w)
+    case False{}:
+      w
+
+def e_recv(+self: M.Host, +nd: M.Node, +gh: M.Ghost, m: M.Msg, +ok1: Bool, +ok2: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, hm: S.T(cmsg_at(self, m, ggs(gh))),
+  +w: EN(self, nd, gh, x1, x2, rest)) -> EOut(self, M.recv(self, nd, gh, m, ok1, ok2), x1, x2, rest):
+  match m:
+    case M.VoteReq{from, to, pre, t, clog}:
+      e_vote(self, nd, gh, from, pre, t, clog, ok1, ok2, x1, x2, rest, hm, w)
+    case M.VoteRep{from, to, pre, asked, t, granted, ldr}:
+      e_vote_rep_go(self, nd, gh, from, pre, asked, t, granted, ldr, ok1, M.elect_of(nd), x1, x2, rest,
+        eb_bself(self, M.elect_of(nd), ggs(gh), gls(gh), x1, x2, rest, w), hm, w)
+    case M.AppReq{from, to, +t, prev, pid, es, resync, base}:
+      e_append_stale(self, nd, gh, from, t, prev, pid, es, resync, ok1, ok2,
+        Nat.is_lt(t, M.term_of(nd)), x1, x2, rest, w)
+    case M.AppRep{from, to, asked, t, ok, r, hseq, hid}:
+      e_rep_mine(self, nd, gh, from, t, ok, r, hseq, hid, ok1,
+        M.is_leader(M.role_of(nd)) && Nat.is_eq(M.term_of(nd), asked), x1, x2, rest, w)
+
+# Law 6 over whole states
+# -----------------------
+
+def INV6(s: M.St) -> Bool:
+  M.St{a, b, c, net, M.Ghost{+gs, ls, cs, tb}} = s
+  AL(ls, gs) && (BN(M.HA{}, M.elect_of(a), gs) && (BN(M.HB{}, M.elect_of(b), gs)
+    && (BN(M.HC{}, M.elect_of(c), gs) && CN(net, gs))))
+
+def rot5(+x: Bool, +p: Bool, +q: Bool, +r: Bool, +n: Bool, +w: S.T(x && (p && (q && (r && n)))))
+  -> S.T(x && (r && (p && (q && n)))):
+  +w1 = and_r(x, p && (q && (r && n)), w)
+  +w2 = and_r(p, q && (r && n), w1)
+  +w3 = and_r(q, r && n, w2)
+  and_i(x, r && (p && (q && n)), and_l(x, p && (q && (r && n)), w),
+    and_i(r, p && (q && n), and_l(r, n, w3),
+      and_i(p, q && n, and_l(p, q && (r && n), w1),
+        and_i(q, n, and_l(q, r && n, w2), and_r(r, n, w3)))))
+
+def rot5_back(+x: Bool, +p: Bool, +q: Bool, +r: Bool, +n: Bool, +w: S.T(x && (r && (p && (q && n)))))
+  -> S.T(x && (p && (q && (r && n)))):
+  +w1 = and_r(x, r && (p && (q && n)), w)
+  +w2 = and_r(r, p && (q && n), w1)
+  +w3 = and_r(p, q && n, w2)
+  and_i(x, p && (q && (r && n)), and_l(x, r && (p && (q && n)), w),
+    and_i(p, q && (r && n), and_l(p, q && n, w2),
+      and_i(q, r && n, and_l(q, n, w3),
+        and_i(r, n, and_l(r, p && (q && n), w1), and_r(q, n, w3)))))
+
+def cn_of6(+a: M.Node, +b: M.Node, +c: M.Node, +net: List<&2, M.Msg>, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  w: S.T(AL(ls, gs) && (BN(M.HA{}, M.elect_of(a), gs) && (BN(M.HB{}, M.elect_of(b), gs)
+    && (BN(M.HC{}, M.elect_of(c), gs) && CN(net, gs))))))
+  -> S.T(CN(net, gs)):
+  and_r(BN(M.HC{}, M.elect_of(c), gs), CN(net, gs),
+    and_r(BN(M.HB{}, M.elect_of(b), gs), BN(M.HC{}, M.elect_of(c), gs) && CN(net, gs),
+      and_r(BN(M.HA{}, M.elect_of(a), gs), BN(M.HB{}, M.elect_of(b), gs) && (BN(M.HC{}, M.elect_of(c), gs) && CN(net, gs)),
+        and_r(AL(ls, gs), BN(M.HA{}, M.elect_of(a), gs) && (BN(M.HB{}, M.elect_of(b), gs)
+          && (BN(M.HC{}, M.elect_of(c), gs) && CN(net, gs))), w))))
+
+# the state invariant, seen from the laptop that acts, with the network rest
+def e6_j(+s: M.St, +n: M.Host, +rest: List<&2, M.Msg>, +w: S.T(INV6(s)), h: S.T(CN(rest, S.grants(s))))
+  -> EN(n, M.get(s, n), M.gh_of(s), M.get(s, M.other1(n)), M.get(s, M.other2(n)), rest):
+  match s n:
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, cs, tb}} M.HA{}:
+      eb_rest(M.HA{}, M.elect_of(a), gs, ls, b, c, net, rest, w, h)
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, cs, tb}} M.HB{}:
+      eb_rest(M.HB{}, M.elect_of(b), gs, ls, a, c, net, rest,
+        sw12(AL(ls, gs), BN(M.HA{}, M.elect_of(a), gs), BN(M.HB{}, M.elect_of(b), gs),
+          BN(M.HC{}, M.elect_of(c), gs) && CN(net, gs), w), h)
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, cs, tb}} M.HC{}:
+      eb_rest(M.HC{}, M.elect_of(c), gs, ls, a, b, net, rest,
+        rot5(AL(ls, gs), BN(M.HA{}, M.elect_of(a), gs), BN(M.HB{}, M.elect_of(b), gs),
+          BN(M.HC{}, M.elect_of(c), gs), CN(net, gs), w), h)
+
+def cn_app(ms: List<&2, M.Msg>, +rest: List<&2, M.Msg>, +gs: List<&2, M.Grant>, +w1: S.T(CN(ms, gs)),
+  w2: S.T(CN(rest, gs))) -> S.T(CN(M.mapp(ms, rest), gs)):
+  match ms:
+    case Nil{}:
+      w2
+    case +m <> +r:
+      and_i(cmsg(m, gs), CN(M.mapp(r, rest), gs), and_l(cmsg(m, gs), CN(r, gs), w1),
+        cn_app(r, rest, gs, and_r(cmsg(m, gs), CN(r, gs), w1), w2))
+
+# and back, once the laptop's step is done: its messages join the network
+def e6_inv(+s: M.St, +n: M.Host, o: M.Out, +rest: List<&2, M.Msg>,
+  +w: EOut(n, o, M.get(s, M.other1(n)), M.get(s, M.other2(n)), rest)) -> S.T(INV6(M.run(s, n, o, rest))):
+  match s n o:
+    case M.St{a, +b, +c, net, gh0} M.HA{} M.Out{+nd, +msgs, M.Ghost{+gs, +ls, cs, tb}}:
+      +wb = and_r(CN(msgs, gs), EB(M.HA{}, M.elect_of(nd), gs, ls, b, c, rest), w)
+      eb_rest(M.HA{}, M.elect_of(nd), gs, ls, b, c, rest, M.mapp(msgs, rest), wb,
+        cn_app(msgs, rest, gs, and_l(CN(msgs, gs), EB(M.HA{}, M.elect_of(nd), gs, ls, b, c, rest), w),
+          eb_cn(M.HA{}, M.elect_of(nd), gs, ls, b, c, rest, wb)))
+    case M.St{+a, b, +c, net, gh0} M.HB{} M.Out{+nd, +msgs, M.Ghost{+gs, +ls, cs, tb}}:
+      +wb = and_r(CN(msgs, gs), EB(M.HB{}, M.elect_of(nd), gs, ls, a, c, rest), w)
+      sw12(AL(ls, gs), BN(M.HB{}, M.elect_of(nd), gs), BN(M.HA{}, M.elect_of(a), gs),
+        BN(M.HC{}, M.elect_of(c), gs) && CN(M.mapp(msgs, rest), gs),
+        eb_rest(M.HB{}, M.elect_of(nd), gs, ls, a, c, rest, M.mapp(msgs, rest), wb,
+          cn_app(msgs, rest, gs, and_l(CN(msgs, gs), EB(M.HB{}, M.elect_of(nd), gs, ls, a, c, rest), w),
+            eb_cn(M.HB{}, M.elect_of(nd), gs, ls, a, c, rest, wb))))
+    case M.St{+a, +b, c, net, gh0} M.HC{} M.Out{+nd, +msgs, M.Ghost{+gs, +ls, cs, tb}}:
+      +wb = and_r(CN(msgs, gs), EB(M.HC{}, M.elect_of(nd), gs, ls, a, b, rest), w)
+      rot5_back(AL(ls, gs), BN(M.HA{}, M.elect_of(a), gs), BN(M.HB{}, M.elect_of(b), gs),
+        BN(M.HC{}, M.elect_of(nd), gs), CN(M.mapp(msgs, rest), gs),
+        eb_rest(M.HC{}, M.elect_of(nd), gs, ls, a, b, rest, M.mapp(msgs, rest), wb,
+          cn_app(msgs, rest, gs, and_l(CN(msgs, gs), EB(M.HC{}, M.elect_of(nd), gs, ls, a, b, rest), w),
+            eb_cn(M.HC{}, M.elect_of(nd), gs, ls, a, b, rest, wb))))
+
+# the network: removing, picking out or copying a message keeps CN
+def cn_remove(ms: List<&2, M.Msg>, i: Nat, +gs: List<&2, M.Grant>, +w: S.T(CN(ms, gs)))
+  -> S.T(CN(M.remove(ms, i), gs)):
+  match ms i:
+    case Nil{} j:
+      Unit{}
+    case +m <> +r 0n:
+      and_r(cmsg(m, gs), CN(r, gs), w)
+    case +m <> +r 1n+j:
+      and_i(cmsg(m, gs), CN(M.remove(r, j), gs), and_l(cmsg(m, gs), CN(r, gs), w),
+        cn_remove(r, j, gs, and_r(cmsg(m, gs), CN(r, gs), w)))
+
+def cmaybe(m: Maybe<&2, M.Msg>, gs: List<&2, M.Grant>) -> Bool:
+  match m:
+    case None{}:
+      True{}
+    case Some{+x}:
+      cmsg(x, gs)
+
+def cn_nth(ms: List<&2, M.Msg>, i: Nat, +gs: List<&2, M.Grant>, w: S.T(CN(ms, gs)))
+  -> S.T(cmaybe(M.nth(ms, i), gs)):
+  match ms i:
+    case Nil{} j:
+      Unit{}
+    case +m <> +r 0n:
+      and_l(cmsg(m, gs), CN(r, gs), w)
+    case +m <> +r 1n+j:
+      cn_nth(r, j, gs, and_r(cmsg(m, gs), CN(r, gs), w))
+
+def cn_dup(+ms: List<&2, M.Msg>, m: Maybe<&2, M.Msg>, +gs: List<&2, M.Grant>, hm: S.T(cmaybe(m, gs)),
+  w: S.T(CN(ms, gs))) -> S.T(CN(M.dup_go(ms, m), gs)):
+  match m:
+    case None{}:
+      w
+    case Some{+x}:
+      and_i(cmsg(x, gs), CN(ms, gs), hm, w)
+
+def cn_net(+s: M.St, w: S.T(INV6(s))) -> S.T(CN(M.net_of(s), S.grants(s))):
+  match s:
+    case M.St{a, b, c, +net, M.Ghost{+gs, ls, cs, tb}}:
+      cn_of6(a, b, c, net, gs, ls, w)
+
+def cn_rm(+s: M.St, +i: Nat, w: S.T(INV6(s))) -> S.T(CN(M.remove(M.net_of(s), i), S.grants(s))):
+  match s:
+    case M.St{a, b, c, +net, M.Ghost{+gs, ls, cs, tb}}:
+      cn_remove(net, i, gs, cn_of6(a, b, c, net, gs, ls, w))
+
+def cn_nth6(+s: M.St, +i: Nat, w: S.T(INV6(s))) -> S.T(cmaybe(M.nth(M.net_of(s), i), S.grants(s))):
+  match s:
+    case M.St{a, b, c, +net, M.Ghost{+gs, ls, cs, tb}}:
+      cn_nth(net, i, gs, cn_of6(a, b, c, net, gs, ls, w))
+
+def cn_dup6(+s: M.St, +i: Nat, w: S.T(INV6(s))) -> S.T(CN(M.dup(M.net_of(s), i), S.grants(s))):
+  match s:
+    case M.St{a, b, c, +net, M.Ghost{+gs, ls, cs, tb}}:
+      +wn = cn_of6(a, b, c, net, gs, ls, w)
+      cn_dup(net, M.nth(net, i), gs, cn_nth(net, i, gs, wn), wn)
+
+def cm_at(+s: M.St, -x: M.Msg, hm: S.T(cmsg(x, S.grants(s))))
+  -> S.T(cmsg_at(M.msg_to(x), x, ggs(M.gh_of(s)))):
+  match s:
+    case M.St{a, b, c, net, M.Ghost{gs, ls, cs, tb}}:
+      hm
+
+def e6_deliver(+s: M.St, +i: Nat, +ok1: Bool, +ok2: Bool, m: Maybe<&2, M.Msg>,
+  hm: S.T(cmaybe(m, S.grants(s))), +w: S.T(INV6(s))) -> S.T(INV6(M.deliver(s, i, ok1, ok2, m))):
+  match m:
+    case None{}:
+      w
+    case Some{+x}:
+      e6_inv(s, M.msg_to(x), M.recv(M.msg_to(x), M.get(s, M.msg_to(x)), M.gh_of(s), x, ok1, ok2),
+        M.remove(M.net_of(s), i),
+        e_recv(M.msg_to(x), M.get(s, M.msg_to(x)), M.gh_of(s), x, ok1, ok2,
+          M.get(s, M.other1(M.msg_to(x))), M.get(s, M.other2(M.msg_to(x))), M.remove(M.net_of(s), i),
+          cm_at(s, x, hm), e6_j(s, M.msg_to(x), M.remove(M.net_of(s), i), w, cn_rm(s, i, w))))
+
+def e6_setnet(+s: M.St, +l: List<&2, M.Msg>, +w: S.T(INV6(s)), h: S.T(CN(l, S.grants(s))))
+  -> S.T(INV6(M.set_net(s, l))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, cs, tb}}:
+      +p = BN(M.HA{}, M.elect_of(a), gs)
+      +q = BN(M.HB{}, M.elect_of(b), gs)
+      +r = BN(M.HC{}, M.elect_of(c), gs)
+      +w1 = and_r(AL(ls, gs), p && (q && (r && CN(net, gs))), w)
+      +w2 = and_r(p, q && (r && CN(net, gs)), w1)
+      +w3 = and_r(q, r && CN(net, gs), w2)
+      and_i(AL(ls, gs), p && (q && (r && CN(l, gs))), and_l(AL(ls, gs), p && (q && (r && CN(net, gs))), w),
+        and_i(p, q && (r && CN(l, gs)), and_l(p, q && (r && CN(net, gs)), w1),
+          and_i(q, r && CN(l, gs), and_l(q, r && CN(net, gs), w2),
+            and_i(r, CN(l, gs), and_l(r, CN(net, gs), w3), h))))
+
+def e6_step(+s: M.St, ev: M.Ev, +w: S.T(INV6(s))) -> S.T(INV6(M.step(s, ev))):
+  match ev:
+    case M.Act{+n, +inp}:
+      e6_inv(s, n, M.handle(n, M.get(s, n), M.gh_of(s), inp), M.net_of(s),
+        e_handle(n, M.get(s, n), M.gh_of(s), inp, M.get(s, M.other1(n)), M.get(s, M.other2(n)), M.net_of(s),
+          e6_j(s, n, M.net_of(s), w, cn_net(s, w))))
+    case M.Deliver{+i, +ok1, +ok2}:
+      e6_deliver(s, i, ok1, ok2, M.nth(M.net_of(s), i), cn_nth6(s, i, w), w)
+    case M.Drop{+i}:
+      e6_setnet(s, M.remove(M.net_of(s), i), w, cn_rm(s, i, w))
+    case M.Dup{+i}:
+      e6_setnet(s, M.dup(M.net_of(s), i), w, cn_dup6(s, i, w))
+
+# laws 2 and 6 together, so one trace gives both
+def INV26(+s: M.St) -> Bool:
+  INV(s) && INV6(s)
+
+def inv26_reach(-s: M.St, r: M.Reach<s>) -> S.T(INV26(s)):
+  match r:
+    case M.RInit{e}:
+      %e : S.T(INV26(_))
+      Unit{}
+    case M.RStep{+p, r0, +ev, e}:
+      %e : S.T(INV26(_))
+      +w = inv26_reach(p, r0)
+      and_i(INV(M.step(p, ev)), INV6(M.step(p, ev)), j_step(p, ev, and_l(INV(p), INV6(p), w)),
+        e6_step(p, ev, and_r(INV(p), INV6(p), w)))
+
+# From the invariant to any two wins in the history
+def hd_v(+gv: M.Host, +v: M.Host, +gt: Nat, +t: Nat, +gc: M.Host, +c: M.Host,
+  w: S.T(M.Host.eq(gv, v) && (Nat.is_eq(gt, t) && M.Host.eq(gc, c)))) -> S.T(M.Host.eq(gv, v)):
+  and_l(M.Host.eq(gv, v), Nat.is_eq(gt, t) && M.Host.eq(gc, c), w)
+
+def hd_t(+gv: M.Host, +v: M.Host, +gt: Nat, +t: Nat, +gc: M.Host, +c: M.Host,
+  w: S.T(M.Host.eq(gv, v) && (Nat.is_eq(gt, t) && M.Host.eq(gc, c)))) -> S.T(Nat.is_eq(gt, t)):
+  and_l(Nat.is_eq(gt, t), M.Host.eq(gc, c), and_r(M.Host.eq(gv, v), Nat.is_eq(gt, t) && M.Host.eq(gc, c), w))
+
+def hd_c(+gv: M.Host, +v: M.Host, +gt: Nat, +t: Nat, +gc: M.Host, +c: M.Host,
+  w: S.T(M.Host.eq(gv, v) && (Nat.is_eq(gt, t) && M.Host.eq(gc, c)))) -> S.T(M.Host.eq(gc, c)):
+  and_r(Nat.is_eq(gt, t), M.Host.eq(gc, c), and_r(M.Host.eq(gv, v), Nat.is_eq(gt, t) && M.Host.eq(gc, c), w))
+
+# a vote that agrees with every vote in r, and a vote in r by the same
+# laptop in the same term: same candidate
+def ag_has(+gv: M.Host, +gt: Nat, +gc: M.Host, r: List<&2, M.Grant>, +v: M.Host, +t: Nat, +c: M.Host,
+  +ag: S.T(AG(gv, gt, gc, r)), h: S.T(has_grant(r, v, t, c)), +ev: S.T(M.Host.eq(gv, v)),
+  +et: S.T(Nat.is_eq(gt, t))) -> S.T(M.Host.eq(gc, c)):
+  match r:
+    case Nil{}:
+      Empty.absurd(S.T(M.Host.eq(gc, c)), h)
+    case M.Grant{+v2, +t2, +c2, l2, k2} <> +r2:
+      +ag1 = and_l(S.imp(M.Host.eq(gv, v2) && Nat.is_eq(gt, t2), M.Host.eq(gc, c2)), AG(gv, gt, gc, r2), ag)
+      +ag2 = and_r(S.imp(M.Host.eq(gv, v2) && Nat.is_eq(gt, t2), M.Host.eq(gc, c2)), AG(gv, gt, gc, r2), ag)
+      or_e(M.Host.eq(v2, v) && (Nat.is_eq(t2, t) && M.Host.eq(c2, c)), has_grant(r2, v, t, c), h, S.T(M.Host.eq(gc, c)),
+        +y => heq_trans(gc, c2, c,
+          imp_e(M.Host.eq(gv, v2) && Nat.is_eq(gt, t2), M.Host.eq(gc, c2), ag1,
+            and_i(M.Host.eq(gv, v2), Nat.is_eq(gt, t2),
+              heq_trans(gv, v, v2, ev, heq_sym(v2, v, hd_v(v2, v, t2, t, c2, c, y))),
+              eq_trans(gt, t, t2, et, eq_sym(t2, t, hd_t(v2, v, t2, t, c2, c, y))))),
+          hd_c(v2, v, t2, t, c2, c, y)),
+        +y => ag_has(gv, gt, gc, r2, v, t, c, ag2, y, ev, et))
+
+# two votes by one laptop in one term name the same candidate
+def uniq(gs: List<&2, M.Grant>, +v: M.Host, +t1: Nat, +c1: M.Host, +t2: Nat, +c2: M.Host,
+  +pw: S.T(PW(gs)), h1: S.T(has_grant(gs, v, t1, c1)), +h2: S.T(has_grant(gs, v, t2, c2)),
+  +et: S.T(Nat.is_eq(t1, t2))) -> S.T(M.Host.eq(c1, c2)):
+  match gs:
+    case Nil{}:
+      Empty.absurd(S.T(M.Host.eq(c1, c2)), h1)
+    case M.Grant{+gv, +gt, +gc, l, k} <> +r:
+      +ag = and_l(AG(gv, gt, gc, r), PW(r), pw)
+      or_e(M.Host.eq(gv, v) && (Nat.is_eq(gt, t1) && M.Host.eq(gc, c1)), has_grant(r, v, t1, c1), h1,
+        S.T(M.Host.eq(c1, c2)),
+        +a1 => or_e(M.Host.eq(gv, v) && (Nat.is_eq(gt, t2) && M.Host.eq(gc, c2)), has_grant(r, v, t2, c2), h2,
+          S.T(M.Host.eq(c1, c2)),
+          +a2 => heq_trans(c1, gc, c2, heq_sym(gc, c1, hd_c(gv, v, gt, t1, gc, c1, a1)),
+            hd_c(gv, v, gt, t2, gc, c2, a2)),
+          +b2 => heq_trans(c1, gc, c2, heq_sym(gc, c1, hd_c(gv, v, gt, t1, gc, c1, a1)),
+            ag_has(gv, gt, gc, r, v, t2, c2, ag, b2, hd_v(gv, v, gt, t1, gc, c1, a1),
+              eq_trans(gt, t1, t2, hd_t(gv, v, gt, t1, gc, c1, a1), et)))),
+        +b1 => or_e(M.Host.eq(gv, v) && (Nat.is_eq(gt, t2) && M.Host.eq(gc, c2)), has_grant(r, v, t2, c2), h2,
+          S.T(M.Host.eq(c1, c2)),
+          +a2 => heq_sym(c2, c1, heq_trans(c2, gc, c1, heq_sym(gc, c2, hd_c(gv, v, gt, t2, gc, c2, a2)),
+            ag_has(gv, gt, gc, r, v, t1, c1, ag, b1, hd_v(gv, v, gt, t2, gc, c2, a2),
+              eq_trans(gt, t2, t1, hd_t(gv, v, gt, t2, gc, c2, a2), eq_sym(t1, t2, et))))),
+          +b2 => uniq(r, v, t1, c1, t2, c2, and_r(AG(gv, gt, gc, r), PW(r), pw), b1, b2, et)))
+# Two wins in one term: with three laptops, the two pairs of voters share a
+# laptop, and that laptop voted once in the term (law 2).
+def leader_unique(+gs: List<&2, M.Grant>, c1: M.Host, c2: M.Host, +t1: Nat, +t2: Nat, +pw: S.T(PW(gs)),
+  +hg1: S.T(HG(gs, c1, t1)), +hg2: S.T(HG(gs, c2, t2)), +et: S.T(Nat.is_eq(t1, t2)))
+  -> S.T(M.Host.eq(c1, c2)):
+  match c1 c2:
+    case M.HA{} M.HA{}:
+      Unit{}
+    case M.HA{} M.HB{}:
+      or_e(has_grant(gs, M.HB{}, t1, M.HA{}), has_grant(gs, M.HC{}, t1, M.HA{}), and_r(has_grant(gs, M.HA{}, t1, M.HA{}), has_grant(gs, M.HB{}, t1, M.HA{}) || has_grant(gs, M.HC{}, t1, M.HA{}), hg1), S.T(M.Host.eq(M.HA{}, M.HB{})),
+        +y => uniq(gs, M.HB{}, t1, M.HA{}, t2, M.HB{}, pw, y, and_l(has_grant(gs, M.HB{}, t2, M.HB{}), has_grant(gs, M.HA{}, t2, M.HB{}) || has_grant(gs, M.HC{}, t2, M.HB{}), hg2), et),
+        +y => or_e(has_grant(gs, M.HA{}, t2, M.HB{}), has_grant(gs, M.HC{}, t2, M.HB{}), and_r(has_grant(gs, M.HB{}, t2, M.HB{}), has_grant(gs, M.HA{}, t2, M.HB{}) || has_grant(gs, M.HC{}, t2, M.HB{}), hg2), S.T(M.Host.eq(M.HA{}, M.HB{})),
+          +z => uniq(gs, M.HA{}, t1, M.HA{}, t2, M.HB{}, pw, and_l(has_grant(gs, M.HA{}, t1, M.HA{}), has_grant(gs, M.HB{}, t1, M.HA{}) || has_grant(gs, M.HC{}, t1, M.HA{}), hg1), z, et),
+          +z => uniq(gs, M.HC{}, t1, M.HA{}, t2, M.HB{}, pw, y, z, et)))
+    case M.HA{} M.HC{}:
+      or_e(has_grant(gs, M.HB{}, t1, M.HA{}), has_grant(gs, M.HC{}, t1, M.HA{}), and_r(has_grant(gs, M.HA{}, t1, M.HA{}), has_grant(gs, M.HB{}, t1, M.HA{}) || has_grant(gs, M.HC{}, t1, M.HA{}), hg1), S.T(M.Host.eq(M.HA{}, M.HC{})),
+        +y => or_e(has_grant(gs, M.HA{}, t2, M.HC{}), has_grant(gs, M.HB{}, t2, M.HC{}), and_r(has_grant(gs, M.HC{}, t2, M.HC{}), has_grant(gs, M.HA{}, t2, M.HC{}) || has_grant(gs, M.HB{}, t2, M.HC{}), hg2), S.T(M.Host.eq(M.HA{}, M.HC{})),
+          +z => uniq(gs, M.HA{}, t1, M.HA{}, t2, M.HC{}, pw, and_l(has_grant(gs, M.HA{}, t1, M.HA{}), has_grant(gs, M.HB{}, t1, M.HA{}) || has_grant(gs, M.HC{}, t1, M.HA{}), hg1), z, et),
+          +z => uniq(gs, M.HB{}, t1, M.HA{}, t2, M.HC{}, pw, y, z, et)),
+        +y => uniq(gs, M.HC{}, t1, M.HA{}, t2, M.HC{}, pw, y, and_l(has_grant(gs, M.HC{}, t2, M.HC{}), has_grant(gs, M.HA{}, t2, M.HC{}) || has_grant(gs, M.HB{}, t2, M.HC{}), hg2), et))
+    case M.HB{} M.HA{}:
+      or_e(has_grant(gs, M.HA{}, t1, M.HB{}), has_grant(gs, M.HC{}, t1, M.HB{}), and_r(has_grant(gs, M.HB{}, t1, M.HB{}), has_grant(gs, M.HA{}, t1, M.HB{}) || has_grant(gs, M.HC{}, t1, M.HB{}), hg1), S.T(M.Host.eq(M.HB{}, M.HA{})),
+        +y => uniq(gs, M.HA{}, t1, M.HB{}, t2, M.HA{}, pw, y, and_l(has_grant(gs, M.HA{}, t2, M.HA{}), has_grant(gs, M.HB{}, t2, M.HA{}) || has_grant(gs, M.HC{}, t2, M.HA{}), hg2), et),
+        +y => or_e(has_grant(gs, M.HB{}, t2, M.HA{}), has_grant(gs, M.HC{}, t2, M.HA{}), and_r(has_grant(gs, M.HA{}, t2, M.HA{}), has_grant(gs, M.HB{}, t2, M.HA{}) || has_grant(gs, M.HC{}, t2, M.HA{}), hg2), S.T(M.Host.eq(M.HB{}, M.HA{})),
+          +z => uniq(gs, M.HB{}, t1, M.HB{}, t2, M.HA{}, pw, and_l(has_grant(gs, M.HB{}, t1, M.HB{}), has_grant(gs, M.HA{}, t1, M.HB{}) || has_grant(gs, M.HC{}, t1, M.HB{}), hg1), z, et),
+          +z => uniq(gs, M.HC{}, t1, M.HB{}, t2, M.HA{}, pw, y, z, et)))
+    case M.HB{} M.HB{}:
+      Unit{}
+    case M.HB{} M.HC{}:
+      or_e(has_grant(gs, M.HA{}, t1, M.HB{}), has_grant(gs, M.HC{}, t1, M.HB{}), and_r(has_grant(gs, M.HB{}, t1, M.HB{}), has_grant(gs, M.HA{}, t1, M.HB{}) || has_grant(gs, M.HC{}, t1, M.HB{}), hg1), S.T(M.Host.eq(M.HB{}, M.HC{})),
+        +y => or_e(has_grant(gs, M.HA{}, t2, M.HC{}), has_grant(gs, M.HB{}, t2, M.HC{}), and_r(has_grant(gs, M.HC{}, t2, M.HC{}), has_grant(gs, M.HA{}, t2, M.HC{}) || has_grant(gs, M.HB{}, t2, M.HC{}), hg2), S.T(M.Host.eq(M.HB{}, M.HC{})),
+          +z => uniq(gs, M.HA{}, t1, M.HB{}, t2, M.HC{}, pw, y, z, et),
+          +z => uniq(gs, M.HB{}, t1, M.HB{}, t2, M.HC{}, pw, and_l(has_grant(gs, M.HB{}, t1, M.HB{}), has_grant(gs, M.HA{}, t1, M.HB{}) || has_grant(gs, M.HC{}, t1, M.HB{}), hg1), z, et)),
+        +y => uniq(gs, M.HC{}, t1, M.HB{}, t2, M.HC{}, pw, y, and_l(has_grant(gs, M.HC{}, t2, M.HC{}), has_grant(gs, M.HA{}, t2, M.HC{}) || has_grant(gs, M.HB{}, t2, M.HC{}), hg2), et))
+    case M.HC{} M.HA{}:
+      or_e(has_grant(gs, M.HA{}, t1, M.HC{}), has_grant(gs, M.HB{}, t1, M.HC{}), and_r(has_grant(gs, M.HC{}, t1, M.HC{}), has_grant(gs, M.HA{}, t1, M.HC{}) || has_grant(gs, M.HB{}, t1, M.HC{}), hg1), S.T(M.Host.eq(M.HC{}, M.HA{})),
+        +y => uniq(gs, M.HA{}, t1, M.HC{}, t2, M.HA{}, pw, y, and_l(has_grant(gs, M.HA{}, t2, M.HA{}), has_grant(gs, M.HB{}, t2, M.HA{}) || has_grant(gs, M.HC{}, t2, M.HA{}), hg2), et),
+        +y => or_e(has_grant(gs, M.HB{}, t2, M.HA{}), has_grant(gs, M.HC{}, t2, M.HA{}), and_r(has_grant(gs, M.HA{}, t2, M.HA{}), has_grant(gs, M.HB{}, t2, M.HA{}) || has_grant(gs, M.HC{}, t2, M.HA{}), hg2), S.T(M.Host.eq(M.HC{}, M.HA{})),
+          +z => uniq(gs, M.HB{}, t1, M.HC{}, t2, M.HA{}, pw, y, z, et),
+          +z => uniq(gs, M.HC{}, t1, M.HC{}, t2, M.HA{}, pw, and_l(has_grant(gs, M.HC{}, t1, M.HC{}), has_grant(gs, M.HA{}, t1, M.HC{}) || has_grant(gs, M.HB{}, t1, M.HC{}), hg1), z, et)))
+    case M.HC{} M.HB{}:
+      or_e(has_grant(gs, M.HA{}, t1, M.HC{}), has_grant(gs, M.HB{}, t1, M.HC{}), and_r(has_grant(gs, M.HC{}, t1, M.HC{}), has_grant(gs, M.HA{}, t1, M.HC{}) || has_grant(gs, M.HB{}, t1, M.HC{}), hg1), S.T(M.Host.eq(M.HC{}, M.HB{})),
+        +y => or_e(has_grant(gs, M.HA{}, t2, M.HB{}), has_grant(gs, M.HC{}, t2, M.HB{}), and_r(has_grant(gs, M.HB{}, t2, M.HB{}), has_grant(gs, M.HA{}, t2, M.HB{}) || has_grant(gs, M.HC{}, t2, M.HB{}), hg2), S.T(M.Host.eq(M.HC{}, M.HB{})),
+          +z => uniq(gs, M.HA{}, t1, M.HC{}, t2, M.HB{}, pw, y, z, et),
+          +z => uniq(gs, M.HC{}, t1, M.HC{}, t2, M.HB{}, pw, and_l(has_grant(gs, M.HC{}, t1, M.HC{}), has_grant(gs, M.HA{}, t1, M.HC{}) || has_grant(gs, M.HB{}, t1, M.HC{}), hg1), z, et)),
+        +y => uniq(gs, M.HB{}, t1, M.HC{}, t2, M.HB{}, pw, y, and_l(has_grant(gs, M.HB{}, t2, M.HB{}), has_grant(gs, M.HA{}, t2, M.HB{}) || has_grant(gs, M.HC{}, t2, M.HB{}), hg2), et))
+    case M.HC{} M.HC{}:
+      Unit{}
+
+def hg_opt(x: Maybe<&2, M.LeaderRec>, +gs: List<&2, M.Grant>) -> Bool:
+  match x:
+    case None{}:
+      True{}
+    case Some{M.LeaderRec{+c, +t, w}}:
+      HG(gs, c, t)
+
+def al_nth(ls: List<&2, M.LeaderRec>, i: Nat, +gs: List<&2, M.Grant>, w: S.T(AL(ls, gs)))
+  -> S.T(hg_opt(S.nth_leader(ls, i), gs)):
+  match ls i:
+    case Nil{} j:
+      Unit{}
+    case M.LeaderRec{+c, +t, wl} <> +r 0n:
+      and_l(HG(gs, c, t), AL(r, gs), w)
+    case M.LeaderRec{+c, +t, wl} <> +r 1n+j:
+      al_nth(r, j, gs, and_r(HG(gs, c, t), AL(r, gs), w))
+
+def two_same(x: Maybe<&2, M.LeaderRec>, y: Maybe<&2, M.LeaderRec>, +gs: List<&2, M.Grant>, +pw: S.T(PW(gs)),
+  hx: S.T(hg_opt(x, gs)), hy: S.T(hg_opt(y, gs))) -> S.T(S.same_leader(x, y)):
+  match x y:
+    case None{} y0:
+      Unit{}
+    case Some{M.LeaderRec{c1, t1, w1}} None{}:
+      Unit{}
+    case Some{M.LeaderRec{+c1, +t1, w1}} Some{M.LeaderRec{+c2, +t2, w2}}:
+      imp_from(Nat.is_eq(t1, t2), M.Host.eq(c1, c2), +et => leader_unique(gs, c1, c2, t1, t2, pw, hx, hy, et))
+
+def l6_go(+s: M.St, +i: Nat, +j: Nat, w6: S.T(INV6(s)), +pw: S.T(PW(S.grants(s))))
+  -> S.T(S.same_leader(S.nth_leader(S.leaders(s), i), S.nth_leader(S.leaders(s), j))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, cs, tb}}:
+      +al = and_l(AL(ls, gs), BN(M.HA{}, M.elect_of(a), gs) && (BN(M.HB{}, M.elect_of(b), gs)
+              && (BN(M.HC{}, M.elect_of(c), gs) && CN(net, gs))), w6)
+      two_same(S.nth_leader(ls, i), S.nth_leader(ls, j), gs, pw, al_nth(ls, i, gs, al), al_nth(ls, j, gs, al))
+
+def l6_final(+s: M.St, +i: Nat, +j: Nat, +w: S.T(INV26(s)))
+  -> S.T(S.same_leader(S.nth_leader(S.leaders(s), i), S.nth_leader(S.leaders(s), j))):
+  +pw = inv_pw(s, and_l(INV(s), INV6(s), w))
+  l6_go(s, i, j, and_r(INV(s), INV6(s), w), pw)
