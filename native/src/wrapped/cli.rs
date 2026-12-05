@@ -707,7 +707,7 @@ fn ask(question: &str, hidden: bool) -> Result<String> {
     io::stdout().flush().map_err(|e| e.to_string())?;
     let mut line = String::new();
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let guard = if hidden {
         EchoGuard::disable()
     } else {
@@ -716,7 +716,7 @@ fn ask(question: &str, hidden: bool) -> Result<String> {
 
     let read = io::stdin().lock().read_line(&mut line);
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     drop(guard);
 
     if hidden {
@@ -757,6 +757,52 @@ impl Drop for EchoGuard {
     fn drop(&mut self) {
         unsafe {
             libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.original);
+        }
+    }
+}
+
+#[cfg(windows)]
+struct EchoGuard {
+    handle: isize,
+    original: u32,
+}
+
+#[cfg(windows)]
+impl EchoGuard {
+    fn disable() -> Option<Self> {
+        const STD_INPUT_HANDLE: i32 = -10;
+        const INVALID_HANDLE_VALUE: isize = -1;
+        const ENABLE_ECHO_INPUT: u32 = 0x0004;
+        unsafe extern "system" {
+            fn GetStdHandle(n_std_handle: i32) -> isize;
+            fn GetConsoleMode(h_console_handle: isize, lp_mode: *mut u32) -> i32;
+            fn SetConsoleMode(h_console_handle: isize, dw_mode: u32) -> i32;
+        }
+        unsafe {
+            let handle = GetStdHandle(STD_INPUT_HANDLE);
+            if handle == 0 || handle == INVALID_HANDLE_VALUE {
+                return None;
+            }
+            let mut original: u32 = 0;
+            if GetConsoleMode(handle, &mut original) == 0 {
+                return None;
+            }
+            if SetConsoleMode(handle, original & !ENABLE_ECHO_INPUT) == 0 {
+                return None;
+            }
+            Some(Self { handle, original })
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for EchoGuard {
+    fn drop(&mut self) {
+        unsafe extern "system" {
+            fn SetConsoleMode(h_console_handle: isize, dw_mode: u32) -> i32;
+        }
+        unsafe {
+            SetConsoleMode(self.handle, self.original);
         }
     }
 }
