@@ -22,8 +22,8 @@
     "wrapped:mail": "bash native/scripts/prepare-rune.sh && cargo run --locked --manifest-path native/Cargo.toml --no-default-features --bin apolloon-native -- wrapped mail"
   },
   "devDependencies": {
-    "oxfmt": "^0.78.0",
-    "oxlint": "^1.93.0",
+    "oxfmt": "^0.80.0",
+    "oxlint": "^1.95.0",
     "playwright": "^1.65.1"
   }
 }
