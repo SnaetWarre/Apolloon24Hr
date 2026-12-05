@@ -54,7 +54,11 @@ fn port() -> db::Result<u16> {
 }
 fn app() -> db::Result<()> {
     latency::init();
-    let server_only = std::env::args().any(|s| s == "--server");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("wrapped") {
+        return wrapped::cli(&args[1..]);
+    }
+    let server_only = args.iter().any(|s| s == "--server");
     if server_only {
         desktop::supervisor::exit_on_panic();
         #[cfg(all(target_os = "linux", target_env = "gnu"))]

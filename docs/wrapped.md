@@ -15,7 +15,7 @@ The pages are a copy of the Canva design "24 urenloop WRAPPED" (October 2026). `
 
 The boxes, checkered flags and the car are the design's own drawings, taken from its PDF (`public/wrapped/page-1.svg` to `page-4.svg`). The card templates put the text on top at the positions, sizes and angles from the PDF; a long name or number shrinks to stay in its box. The fonts are the design's: Bebas Neue, Racing Sans One, and the 2014 League Spartan Bold (the newer League Spartan has narrower figures). Canva uses its own slightly thinner cut of Bebas Neue that is not available elsewhere, so that text is a little bolder and about 2% wider than in Canva.
 
-The Rust card route in `native/src/wrapped.rs` uses the same lap rules as the race app:
+The Rust card route in `native/src/wrapped/mod.rs` uses the same lap rules as the race app:
 
 - Every lap counts as a lap. Lap times skip double presses, split halves and forgotten handoffs.
 - Hours are Brussels hours.
@@ -69,4 +69,4 @@ Nothing in the app changes: this only reads the workbook and makes images.
 
 ## Tests
 
-`tests/wrapped.test.ts` checks the numbers, places and runner types on a made-up race. `tests/wrapped-from-export.test.ts` writes an exported workbook, reads it back, and checks that the numbers match `buildWrapped` on the same laps, including a double press, a forgotten handoff and a clock change. `tests/wrapped-mail.test.ts` sends through a local fake SMTP server (`smtp-server`) and checks the attachments, the resume after a stop, the stop on a wrong password, and that the test mail marks nobody as mailed.
+`native/src/wrapped/tests.rs` (run with `npm run test:native`) checks the numbers, places and runner types on a made-up race, writes and reads back an exported Excel workbook including a double press, a forgotten handoff and a clock change, and sends through a local fake SMTP server to check inline images, attachments, resume after a stop, stop on a wrong password, and that the test mail marks nobody as mailed.
