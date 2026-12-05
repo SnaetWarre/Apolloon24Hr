@@ -6321,3 +6321,244 @@ def f_recv(+self: M.Host, +nd: M.Node, +gh: M.Ghost, m: M.Msg, +ok1: Bool, +ok2:
     case M.AppRep{from, to, asked, t, ok, r, hseq, hid}:
       f_rep_mine(self, nd, gh, from, t, ok, r, hseq, hid, ok1,
         M.is_leader(M.role_of(nd)) && Nat.is_eq(M.term_of(nd), asked), x1, x2, rest, w)
+
+# Law 7 over whole states
+# -----------------------
+
+def INV7(s: M.St) -> Bool:
+  M.St{a, b, c, net, M.Ghost{gs, +ls, cs, +tb}} = s
+  TB(tb, ls) && (NI(M.HA{}, a, tb, ls) && (NI(M.HB{}, b, tb, ls) && (NI(M.HC{}, c, tb, ls) && MN(net, tb))))
+
+def fb_rest(+self: M.Host, +nd: M.Node, +tb: List<&2, List<&2, M.Entry>>, +ls: List<&2, M.LeaderRec>,
+  +x1: M.Node, +x2: M.Node, -r1: List<&2, M.Msg>, -r2: List<&2, M.Msg>,
+  +w: S.T(FB(self, nd, tb, ls, x1, x2, r1)), h: S.T(MN(r2, tb))) -> S.T(FB(self, nd, tb, ls, x1, x2, r2)):
+  fb_mk(self, nd, tb, ls, x1, x2, r2, fb_tb(self, nd, tb, ls, x1, x2, r1, w), fb_ni(self, nd, tb, ls, x1, x2, r1, w),
+    fb_x1(self, nd, tb, ls, x1, x2, r1, w), fb_x2(self, nd, tb, ls, x1, x2, r1, w), h)
+
+# the state invariant, seen from the laptop that acts, with the network rest
+def f7_j(+s: M.St, +n: M.Host, -rest: List<&2, M.Msg>, +w: S.T(INV7(s)), h: S.T(MN(rest, gtb(M.gh_of(s)))))
+  -> FN(n, M.get(s, n), M.gh_of(s), M.get(s, M.other1(n)), M.get(s, M.other2(n)), rest):
+  match s n:
+    case M.St{+a, +b, +c, net, M.Ghost{gs, +ls, cs, +tb}} M.HA{}:
+      fb_rest(M.HA{}, a, tb, ls, b, c, net, rest, w, h)
+    case M.St{+a, +b, +c, net, M.Ghost{gs, +ls, cs, +tb}} M.HB{}:
+      fb_rest(M.HB{}, b, tb, ls, a, c, net, rest,
+        sw12(TB(tb, ls), NI(M.HA{}, a, tb, ls), NI(M.HB{}, b, tb, ls), NI(M.HC{}, c, tb, ls) && MN(net, tb), w), h)
+    case M.St{+a, +b, +c, +net, M.Ghost{gs, +ls, cs, +tb}} M.HC{}:
+      fb_rest(M.HC{}, c, tb, ls, a, b, net, rest,
+        rot5(TB(tb, ls), NI(M.HA{}, a, tb, ls), NI(M.HB{}, b, tb, ls), NI(M.HC{}, c, tb, ls), MN(net, tb), w), h)
+
+def mn_app(ms: List<&2, M.Msg>, +rest: List<&2, M.Msg>, +tb: List<&2, List<&2, M.Entry>>, +w1: S.T(MN(ms, tb)),
+  w2: S.T(MN(rest, tb))) -> S.T(MN(M.mapp(ms, rest), tb)):
+  match ms:
+    case Nil{}:
+      w2
+    case +m <> +r:
+      and_i(mok(tb, m), MN(M.mapp(r, rest), tb), and_l(mok(tb, m), MN(r, tb), w1),
+        mn_app(r, rest, tb, and_r(mok(tb, m), MN(r, tb), w1), w2))
+
+# and back, once the laptop's step is done: its messages join the network
+def f7_inv(+s: M.St, +n: M.Host, o: M.Out, +rest: List<&2, M.Msg>,
+  +w: FOut(n, o, M.get(s, M.other1(n)), M.get(s, M.other2(n)), rest)) -> S.T(INV7(M.run(s, n, o, rest))):
+  match s n o:
+    case M.St{a, +b, +c, net, gh0} M.HA{} M.Out{+nd, +msgs, M.Ghost{gs, +ls, cs, +tb}}:
+      +wb = and_r(MN(msgs, tb), FB(M.HA{}, nd, tb, ls, b, c, rest), w)
+      fb_rest(M.HA{}, nd, tb, ls, b, c, rest, M.mapp(msgs, rest), wb,
+        mn_app(msgs, rest, tb, and_l(MN(msgs, tb), FB(M.HA{}, nd, tb, ls, b, c, rest), w),
+          fb_mn(M.HA{}, nd, tb, ls, b, c, rest, wb)))
+    case M.St{+a, b, +c, net, gh0} M.HB{} M.Out{+nd, +msgs, M.Ghost{gs, +ls, cs, +tb}}:
+      +wb = and_r(MN(msgs, tb), FB(M.HB{}, nd, tb, ls, a, c, rest), w)
+      sw12(TB(tb, ls), NI(M.HB{}, nd, tb, ls), NI(M.HA{}, a, tb, ls), NI(M.HC{}, c, tb, ls) && MN(M.mapp(msgs, rest), tb),
+        fb_rest(M.HB{}, nd, tb, ls, a, c, rest, M.mapp(msgs, rest), wb,
+          mn_app(msgs, rest, tb, and_l(MN(msgs, tb), FB(M.HB{}, nd, tb, ls, a, c, rest), w),
+            fb_mn(M.HB{}, nd, tb, ls, a, c, rest, wb))))
+    case M.St{+a, +b, c, net, gh0} M.HC{} M.Out{+nd, +msgs, M.Ghost{gs, +ls, cs, +tb}}:
+      +wb = and_r(MN(msgs, tb), FB(M.HC{}, nd, tb, ls, a, b, rest), w)
+      rot5_back(TB(tb, ls), NI(M.HA{}, a, tb, ls), NI(M.HB{}, b, tb, ls), NI(M.HC{}, nd, tb, ls), MN(M.mapp(msgs, rest), tb),
+        fb_rest(M.HC{}, nd, tb, ls, a, b, rest, M.mapp(msgs, rest), wb,
+          mn_app(msgs, rest, tb, and_l(MN(msgs, tb), FB(M.HC{}, nd, tb, ls, a, b, rest), w),
+            fb_mn(M.HC{}, nd, tb, ls, a, b, rest, wb))))
+
+# the network: removing, picking out or copying a message keeps MN
+def mn_remove(ms: List<&2, M.Msg>, i: Nat, +tb: List<&2, List<&2, M.Entry>>, +w: S.T(MN(ms, tb)))
+  -> S.T(MN(M.remove(ms, i), tb)):
+  match ms i:
+    case Nil{} j:
+      Unit{}
+    case +m <> +r 0n:
+      and_r(mok(tb, m), MN(r, tb), w)
+    case +m <> +r 1n+j:
+      and_i(mok(tb, m), MN(M.remove(r, j), tb), and_l(mok(tb, m), MN(r, tb), w),
+        mn_remove(r, j, tb, and_r(mok(tb, m), MN(r, tb), w)))
+
+def mmaybe(m: Maybe<&2, M.Msg>, +tb: List<&2, List<&2, M.Entry>>) -> Bool:
+  match m:
+    case None{}:
+      True{}
+    case Some{x}:
+      mok(tb, x)
+
+def mn_nth(ms: List<&2, M.Msg>, i: Nat, +tb: List<&2, List<&2, M.Entry>>, w: S.T(MN(ms, tb)))
+  -> S.T(mmaybe(M.nth(ms, i), tb)):
+  match ms i:
+    case Nil{} j:
+      Unit{}
+    case +m <> +r 0n:
+      and_l(mok(tb, m), MN(r, tb), w)
+    case +m <> +r 1n+j:
+      mn_nth(r, j, tb, and_r(mok(tb, m), MN(r, tb), w))
+
+def mn_dup(+ms: List<&2, M.Msg>, m: Maybe<&2, M.Msg>, +tb: List<&2, List<&2, M.Entry>>, hm: S.T(mmaybe(m, tb)),
+  w: S.T(MN(ms, tb))) -> S.T(MN(M.dup_go(ms, m), tb)):
+  match m:
+    case None{}:
+      w
+    case Some{+x}:
+      and_i(mok(tb, x), MN(ms, tb), hm, w)
+
+def mn_of7(+a: M.Node, +b: M.Node, +c: M.Node, +net: List<&2, M.Msg>, +tb: List<&2, List<&2, M.Entry>>,
+  +ls: List<&2, M.LeaderRec>,
+  w: S.T(TB(tb, ls) && (NI(M.HA{}, a, tb, ls) && (NI(M.HB{}, b, tb, ls) && (NI(M.HC{}, c, tb, ls) && MN(net, tb))))))
+  -> S.T(MN(net, tb)):
+  and_r(NI(M.HC{}, c, tb, ls), MN(net, tb),
+    and_r(NI(M.HB{}, b, tb, ls), NI(M.HC{}, c, tb, ls) && MN(net, tb),
+      and_r(NI(M.HA{}, a, tb, ls), NI(M.HB{}, b, tb, ls) && (NI(M.HC{}, c, tb, ls) && MN(net, tb)),
+        and_r(TB(tb, ls), NI(M.HA{}, a, tb, ls) && (NI(M.HB{}, b, tb, ls) && (NI(M.HC{}, c, tb, ls) && MN(net, tb))), w))))
+
+def mn_net(+s: M.St, w: S.T(INV7(s))) -> S.T(MN(M.net_of(s), gtb(M.gh_of(s)))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{gs, +ls, cs, +tb}}:
+      mn_of7(a, b, c, net, tb, ls, w)
+
+def mn_rm7(+s: M.St, +i: Nat, w: S.T(INV7(s))) -> S.T(MN(M.remove(M.net_of(s), i), gtb(M.gh_of(s)))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{gs, +ls, cs, +tb}}:
+      mn_remove(net, i, tb, mn_of7(a, b, c, net, tb, ls, w))
+
+def mn_nth7(+s: M.St, +i: Nat, w: S.T(INV7(s))) -> S.T(mmaybe(M.nth(M.net_of(s), i), gtb(M.gh_of(s)))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{gs, +ls, cs, +tb}}:
+      mn_nth(net, i, tb, mn_of7(a, b, c, net, tb, ls, w))
+
+def mn_dup7(+s: M.St, +i: Nat, w: S.T(INV7(s))) -> S.T(MN(M.dup(M.net_of(s), i), gtb(M.gh_of(s)))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{gs, +ls, cs, +tb}}:
+      +wn = mn_of7(a, b, c, net, tb, ls, w)
+      mn_dup(net, M.nth(net, i), tb, mn_nth(net, i, tb, wn), wn)
+
+def f7_deliver(+s: M.St, +i: Nat, +ok1: Bool, +ok2: Bool, m: Maybe<&2, M.Msg>,
+  hm: S.T(mmaybe(m, gtb(M.gh_of(s)))), +w: S.T(INV7(s))) -> S.T(INV7(M.deliver(s, i, ok1, ok2, m))):
+  match m:
+    case None{}:
+      w
+    case Some{+x}:
+      f7_inv(s, M.msg_to(x), M.recv(M.msg_to(x), M.get(s, M.msg_to(x)), M.gh_of(s), x, ok1, ok2),
+        M.remove(M.net_of(s), i),
+        f_recv(M.msg_to(x), M.get(s, M.msg_to(x)), M.gh_of(s), x, ok1, ok2,
+          M.get(s, M.other1(M.msg_to(x))), M.get(s, M.other2(M.msg_to(x))), M.remove(M.net_of(s), i),
+          hm, f7_j(s, M.msg_to(x), M.remove(M.net_of(s), i), w, mn_rm7(s, i, w))))
+
+def f7_setnet(+s: M.St, -l: List<&2, M.Msg>, +w: S.T(INV7(s)), h: S.T(MN(l, gtb(M.gh_of(s)))))
+  -> S.T(INV7(M.set_net(s, l))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{gs, +ls, cs, +tb}}:
+      +p = NI(M.HA{}, a, tb, ls)
+      +q = NI(M.HB{}, b, tb, ls)
+      +r = NI(M.HC{}, c, tb, ls)
+      +w1 = and_r(TB(tb, ls), p && (q && (r && MN(net, tb))), w)
+      +w2 = and_r(p, q && (r && MN(net, tb)), w1)
+      +w3 = and_r(q, r && MN(net, tb), w2)
+      and_i(TB(tb, ls), p && (q && (r && MN(l, tb))), and_l(TB(tb, ls), p && (q && (r && MN(net, tb))), w),
+        and_i(p, q && (r && MN(l, tb)), and_l(p, q && (r && MN(net, tb)), w1),
+          and_i(q, r && MN(l, tb), and_l(q, r && MN(net, tb), w2),
+            and_i(r, MN(l, tb), and_l(r, MN(net, tb), w3), h))))
+
+# the facts from laws 2 and 6 that a laptop's step uses
+def inv6_al(+s: M.St, w: S.T(INV6(s))) -> S.T(AL(gls(M.gh_of(s)), ggs(M.gh_of(s)))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, cs, tb}}:
+      and_l(AL(ls, gs), BN(M.HA{}, M.elect_of(a), gs) && (BN(M.HB{}, M.elect_of(b), gs)
+        && (BN(M.HC{}, M.elect_of(c), gs) && CN(net, gs))), w)
+
+def inv_pw2(+s: M.St, w: S.T(INV(s))) -> S.T(PW(ggs(M.gh_of(s)))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, +cs, +tb}}:
+      inv_pw(M.St{a, b, c, net, M.Ghost{gs, ls, cs, tb}}, w)
+
+def inv_vi(+s: M.St, +n: M.Host, w: S.T(INV(s)))
+  -> S.T(VI(n, M.term_of(M.get(s, n)), M.vote_of(M.get(s, n)), ggs(M.gh_of(s)))):
+  and_l(VI(n, M.term_of(M.get(s, n)), M.vote_of(M.get(s, n)), ggs(M.gh_of(s))),
+    JX(n, ggs(M.gh_of(s)), M.get(s, M.other1(n)), M.get(s, M.other2(n))),
+    and_r(JA(ggs(M.gh_of(s))),
+      VI(n, M.term_of(M.get(s, n)), M.vote_of(M.get(s, n)), ggs(M.gh_of(s)))
+        && JX(n, ggs(M.gh_of(s)), M.get(s, M.other1(n)), M.get(s, M.other2(n))),
+      inv_j(s, n, w)))
+
+def inv_bn(+s: M.St, +n: M.Host, +w: S.T(INV6(s))) -> S.T(BN(n, M.elect_of(M.get(s, n)), ggs(M.gh_of(s)))):
+  eb_bself(n, M.elect_of(M.get(s, n)), ggs(M.gh_of(s)), gls(M.gh_of(s)), M.get(s, M.other1(n)), M.get(s, M.other2(n)),
+    M.net_of(s), e6_j(s, n, M.net_of(s), w, cn_net(s, w)))
+
+def f7_step(+s: M.St, ev: M.Ev, +w2: S.T(INV(s)), +w6: S.T(INV6(s)), +w: S.T(INV7(s)))
+  -> S.T(INV7(M.step(s, ev))):
+  match ev:
+    case M.Act{+n, +inp}:
+      f7_inv(s, n, M.handle(n, M.get(s, n), M.gh_of(s), inp), M.net_of(s),
+        f_handle(n, M.get(s, n), M.gh_of(s), inp, M.get(s, M.other1(n)), M.get(s, M.other2(n)), M.net_of(s),
+          inv6_al(s, w6), inv_pw2(s, w2), inv_vi(s, n, w2), inv_bn(s, n, w6),
+          f7_j(s, n, M.net_of(s), w, mn_net(s, w))))
+    case M.Deliver{+i, +ok1, +ok2}:
+      f7_deliver(s, i, ok1, ok2, M.nth(M.net_of(s), i), mn_nth7(s, i, w), w)
+    case M.Drop{+i}:
+      f7_setnet(s, M.remove(M.net_of(s), i), w, mn_rm7(s, i, w))
+    case M.Dup{+i}:
+      f7_setnet(s, M.dup(M.net_of(s), i), w, mn_dup7(s, i, w))
+
+# laws 2, 6 and 7 together, so one trace gives all three
+def INV267(+s: M.St) -> Bool:
+  INV26(s) && INV7(s)
+
+def inv267_reach(-s: M.St, r: M.Reach<s>) -> S.T(INV267(s)):
+  match r:
+    case M.RInit{e}:
+      %e : S.T(INV267(_))
+      Unit{}
+    case M.RStep{+p, r0, +ev, e}:
+      %e : S.T(INV267(_))
+      +w = inv267_reach(p, r0)
+      +w26 = and_l(INV26(p), INV7(p), w)
+      +wj = and_l(INV(p), INV6(p), w26)
+      +we = and_r(INV(p), INV6(p), w26)
+      and_i(INV26(M.step(p, ev)), INV7(M.step(p, ev)),
+        and_i(INV(M.step(p, ev)), INV6(M.step(p, ev)), j_step(p, ev, wj), e6_step(p, ev, we)),
+        f7_step(p, ev, wj, we, and_r(INV26(p), INV7(p), w)))
+
+# From the invariant to log matching
+def inv7_tc(+s: M.St, +h: M.Host, w: S.T(INV7(s))) -> S.T(TC(gtb(M.gh_of(s)), M.log_of(M.get(s, h)))):
+  match s h:
+    case M.St{+a, +b, +c, +net, M.Ghost{gs, +ls, cs, +tb}} M.HA{}:
+      ni_tc(M.HA{}, a, tb, ls,
+        and_l(NI(M.HA{}, a, tb, ls), NI(M.HB{}, b, tb, ls) && (NI(M.HC{}, c, tb, ls) && MN(net, tb)),
+          and_r(TB(tb, ls), NI(M.HA{}, a, tb, ls) && (NI(M.HB{}, b, tb, ls) && (NI(M.HC{}, c, tb, ls) && MN(net, tb))), w)))
+    case M.St{+a, +b, +c, +net, M.Ghost{gs, +ls, cs, +tb}} M.HB{}:
+      ni_tc(M.HB{}, b, tb, ls,
+        and_l(NI(M.HB{}, b, tb, ls), NI(M.HC{}, c, tb, ls) && MN(net, tb),
+          and_r(NI(M.HA{}, a, tb, ls), NI(M.HB{}, b, tb, ls) && (NI(M.HC{}, c, tb, ls) && MN(net, tb)),
+            and_r(TB(tb, ls), NI(M.HA{}, a, tb, ls) && (NI(M.HB{}, b, tb, ls) && (NI(M.HC{}, c, tb, ls) && MN(net, tb))), w))))
+    case M.St{+a, +b, +c, +net, M.Ghost{gs, +ls, cs, +tb}} M.HC{}:
+      ni_tc(M.HC{}, c, tb, ls,
+        and_l(NI(M.HC{}, c, tb, ls), MN(net, tb),
+          and_r(NI(M.HB{}, b, tb, ls), NI(M.HC{}, c, tb, ls) && MN(net, tb),
+            and_r(NI(M.HA{}, a, tb, ls), NI(M.HB{}, b, tb, ls) && (NI(M.HC{}, c, tb, ls) && MN(net, tb)),
+              and_r(TB(tb, ls), NI(M.HA{}, a, tb, ls) && (NI(M.HB{}, b, tb, ls) && (NI(M.HC{}, c, tb, ls) && MN(net, tb))), w)))))
+
+def inv7_tu(+s: M.St, w: S.T(INV7(s))) -> S.T(TU(gtb(M.gh_of(s)))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{gs, +ls, cs, +tb}}:
+      and_l(TU(tb), EX1(tb, ls),
+        and_l(TB(tb, ls), NI(M.HA{}, a, tb, ls) && (NI(M.HB{}, b, tb, ls) && (NI(M.HC{}, c, tb, ls) && MN(net, tb))), w))
+
+def l7_final(+s: M.St, +h1: M.Host, +h2: M.Host, +w: S.T(INV267(s)))
+  -> S.T(S.logs_match(M.log_of(M.get(s, h1)), M.log_of(M.get(s, h2)))):
+  +w7 = and_r(INV26(s), INV7(s), w)
+  l7_logs(gtb(M.gh_of(s)), M.log_of(M.get(s, h1)), M.log_of(M.get(s, h2)), inv7_tc(s, h1, w7), inv7_tc(s, h2, w7),
+    inv7_tu(s, w7))

@@ -93,3 +93,16 @@ law one_leader_per_term:
   for i: Nat
   for j: Nat
   S.T(S.same_leader(S.nth_leader(S.leaders(s), i), S.nth_leader(S.leaders(s), j)))
+
+# Phase 3: logs and commits
+# =========================
+
+# LAW 7: log matching. In every reachable state, take any two laptops' logs
+# and any seq both logs reach: if the entries at that seq have the same term,
+# the two logs are the same entries all the way up to that seq.
+law log_matching:
+  for +s: M.St
+  for r: M.Reach<s>
+  for +h1: M.Host
+  for +h2: M.Host
+  S.T(S.logs_match(M.log_of(M.get(s, h1)), M.log_of(M.get(s, h2))))

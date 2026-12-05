@@ -64,3 +64,11 @@ def Laws.commit_only_own_term(s, ev, h):
 # therefore share a voter, and by law 2 that voter named one candidate.
 def Laws.one_leader_per_term(s, r, i, j):
   L.l6_final(s, i, j, L.inv26_reach(s, r))
+
+# LAW 7: every log, the leader's log with its pending write, and every
+# append request's entries on its base are chains of the ghost table's
+# records, and two records with the same length and term are one list
+# (lemmas.bend, "Law 7"). Two entries at one seq with one term are then the
+# same record, so the logs below them are the same.
+def Laws.log_matching(s, r, h1, h2):
+  L.l7_final(s, h1, h2, L.inv267_reach(s, r))
