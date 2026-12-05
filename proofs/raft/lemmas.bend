@@ -10661,3 +10661,302 @@ def h8_app_rep(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +asked: 
   +mine = M.is_leader(M.role_of(nd)) && Nat.is_eq(M.term_of(nd), asked)
   h8_rep_mine(self, nd, gh, from, asked, rterm, ok, r, hseq, hid, ok1, mine, x1, x2, rest, w, w7, hm, hgl, hal, hut,
     imp_from(mine, mine, +y => y))
+
+# One laptop's step
+# - - - - - - - - -
+
+def h8_handle(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +inp: M.Inp, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest), +w7: FN(self, nd, gh, x1, x2, rest),
+  +hgl: S.T(GL(ggs(gh), self, M.term_of(nd))), +hal: S.T(AL(gls(gh), ggs(gh))), +hpw: S.T(PW(ggs(gh))),
+  +hb: S.T(BN(self, M.elect_of(nd), ggs(gh))), +hut: S.T(S.all_up_to_date(ggs(gh))))
+  -> H8Out(self, M.handle(self, nd, gh, inp), x1, x2, rest):
+  match inp:
+    case M.Timeout{}:
+      h8_timeout(self, nd, gh, x1, x2, rest, w)
+    case M.Campaign{+ok_term, +ok_vote}:
+      h8_campaign(self, nd, gh, ok_term, ok_vote, x1, x2, rest, w, w7, hal, hgl)
+    case M.EndVote{+ok}:
+      h8_endvote_go(self, nd, gh, ok, M.elect_of(nd), x1, x2, rest, w, w7, hb, hal, hpw, hut)
+    case M.Send{+to, +k}:
+      h8_send(self, nd, gh, to, k, x1, x2, rest, w, w7)
+    case M.ClientWrite{+req}:
+      h8_write(self, nd, gh, req, x1, x2, rest, w, w7)
+    case M.ConfirmOk{}:
+      h8_confirm(self, nd, gh, x1, x2, rest, w, hgl, hal, hut)
+    case M.ConfirmFail{+ok}:
+      h8_fail_go(self, nd, gh, ok, M.is_leader(M.role_of(nd)) && Bool.not(M.is_none_entry(M.pending_of(nd))),
+        x1, x2, rest, w)
+    case M.Advance{}:
+      h8_lead_go(self, nd, gh, M.is_leader(M.role_of(nd)), x1, x2, rest, w,
+        imp_from(M.is_leader(M.role_of(nd)), M.is_leader(M.role_of(nd)), +y => y), hgl, hal, hut)
+    case M.StepDown{}:
+      h8_stepdown_go(self, nd, gh, M.is_leader(M.role_of(nd)), x1, x2, rest, w)
+    case M.NoAnswer{+to}:
+      h8_noanswer_go(self, nd, gh, to, M.is_leader(M.role_of(nd)), x1, x2, rest, w)
+    case M.Expire{}:
+      h8_set_quiet(self, nd, gh, x1, x2, rest, w)
+    case M.Crash{}:
+      h8_crash(self, nd, gh, x1, x2, rest, w)
+
+# a message, handled by the laptop it is sent to
+def h8_recv(m: M.Msg, +nd: M.Node, +gh: M.Ghost, +ok1: Bool, +ok2: Bool, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(M.msg_to(m), nd, gh, x1, x2, rest), +w7: FN(M.msg_to(m), nd, gh, x1, x2, rest),
+  +hm8: S.T(MF(m, place(M.msg_to(m), nd, x1, x2), ggs(gh), gls(gh))), +hm7: S.T(mok(gtb(gh), m)),
+  +hgl: S.T(GL(ggs(gh), M.msg_to(m), M.term_of(nd))), +hal: S.T(AL(gls(gh), ggs(gh))),
+  +hut: S.T(S.all_up_to_date(ggs(gh))))
+  -> H8Out(M.msg_to(m), M.recv(M.msg_to(m), nd, gh, m, ok1, ok2), x1, x2, rest):
+  match m:
+    case M.VoteReq{+from, +to, +pre, +t, +clog}:
+      h8_vote(to, nd, gh, from, pre, t, clog, ok1, ok2, x1, x2, rest, w, w7, hm8)
+    case M.VoteRep{+from, +to, +pre, +asked, +t, +granted, +ldr}:
+      h8_vote_rep_go(to, nd, gh, from, pre, asked, t, granted, ldr, ok1, M.elect_of(nd), x1, x2, rest, w)
+    case M.AppReq{+from, +to, +t, +prev, +pid, +es, +resync, +base}:
+      h8_append(to, nd, gh, from, t, prev, pid, es, base, resync, ok1, ok2, x1, x2, rest, w, w7, hm8, hm7, hgl)
+    case M.AppRep{+from, +to, +asked, +t, +ok, +r, +hseq, +hid}:
+      h8_app_rep(to, nd, gh, from, asked, t, ok, r, hseq, hid, ok1, x1, x2, rest, w, w7, hm8, hgl, hal, hut)
+
+# Law 8 over whole states
+# -----------------------
+
+def INV8(s: M.St) -> Bool:
+  M.St{+a, +b, +c, net, M.Ghost{+gs, +ls, cs, +tb}} = s
+  F8B(N3{a, b, c}, gs, ls, cs, tb, net)
+
+def n3_of(s: M.St) -> N3:
+  M.St{a, b, c, net, gh} = s
+  N3{a, b, c}
+
+# the same invariant with another network
+def f8_net(+n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, +net: List<&2, M.Msg>, +rest: List<&2, M.Msg>, +w: S.T(F8B(n3, gs, ls, cs, tb, net)),
+  h: S.T(MFS(rest, n3, gs, ls))) -> S.T(F8B(n3, gs, ls, cs, tb, rest)):
+  f8b_mk(n3, gs, ls, cs, tb, rest, f8b_tf(n3, gs, ls, cs, tb, net, w), f8b_lfs(n3, gs, ls, cs, tb, net, w),
+    f8b_gfs(n3, gs, ls, cs, tb, net, w), f8b_cfs(n3, gs, ls, cs, tb, net, w), f8b_nfs(n3, gs, ls, cs, tb, net, w), h)
+
+# the state invariant, seen from the laptop that acts, with the network rest
+def f8_j(+s: M.St, +n: M.Host, +rest: List<&2, M.Msg>, +w: S.T(INV8(s)),
+  h: S.T(MFS(rest, n3_of(s), ggs(M.gh_of(s)), gls(M.gh_of(s)))))
+  -> H8(n, M.get(s, n), M.gh_of(s), M.get(s, M.other1(n)), M.get(s, M.other2(n)), rest):
+  match s n:
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, +cs, +tb}} M.HA{}:
+      f8_net(N3{a, b, c}, gs, ls, cs, tb, net, rest, w, h)
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, +cs, +tb}} M.HB{}:
+      f8_net(N3{a, b, c}, gs, ls, cs, tb, net, rest, w, h)
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, +cs, +tb}} M.HC{}:
+      f8_net(N3{a, b, c}, gs, ls, cs, tb, net, rest, w, h)
+
+def place_get(+s: M.St, +n: M.Host)
+  -> {place(n, M.get(s, n), M.get(s, M.other1(n)), M.get(s, M.other2(n))) == n3_of(s) : N3}:
+  match s n:
+    case M.St{a, b, c, net, gh} M.HA{}:
+      {==}
+    case M.St{a, b, c, net, gh} M.HB{}:
+      {==}
+    case M.St{a, b, c, net, gh} M.HC{}:
+      {==}
+
+def mfs_app(ms: List<&2, M.Msg>, +rest: List<&2, M.Msg>, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +w1: S.T(MFS(ms, n3, gs, ls)), w2: S.T(MFS(rest, n3, gs, ls))) -> S.T(MFS(M.mapp(ms, rest), n3, gs, ls)):
+  match ms:
+    case Nil{}:
+      w2
+    case +m <> +r:
+      and_i(MF(m, n3, gs, ls), MFS(M.mapp(r, rest), n3, gs, ls), and_l(MF(m, n3, gs, ls), MFS(r, n3, gs, ls), w1),
+        mfs_app(r, rest, n3, gs, ls, and_r(MF(m, n3, gs, ls), MFS(r, n3, gs, ls), w1), w2))
+
+# and back, once the laptop's step is done: its messages join the network
+def f8_inv(+s: M.St, +n: M.Host, o: M.Out, +rest: List<&2, M.Msg>,
+  +w: H8Out(n, o, M.get(s, M.other1(n)), M.get(s, M.other2(n)), rest)) -> S.T(INV8(M.run(s, n, o, rest))):
+  match s n o:
+    case M.St{a, +b, +c, net, gh0} M.HA{} M.Out{+nd, +msgs, M.Ghost{+gs, +ls, +cs, +tb}}:
+      +n3 = {N3{nd, b, c} : N3}
+      +wf = and_r(MFS(msgs, n3, gs, ls), F8B(n3, gs, ls, cs, tb, rest), w)
+      f8_net(n3, gs, ls, cs, tb, rest, M.mapp(msgs, rest), wf,
+        mfs_app(msgs, rest, n3, gs, ls, and_l(MFS(msgs, n3, gs, ls), F8B(n3, gs, ls, cs, tb, rest), w),
+          f8b_mfs(n3, gs, ls, cs, tb, rest, wf)))
+    case M.St{+a, b, +c, net, gh0} M.HB{} M.Out{+nd, +msgs, M.Ghost{+gs, +ls, +cs, +tb}}:
+      +n3 = {N3{a, nd, c} : N3}
+      +wf = and_r(MFS(msgs, n3, gs, ls), F8B(n3, gs, ls, cs, tb, rest), w)
+      f8_net(n3, gs, ls, cs, tb, rest, M.mapp(msgs, rest), wf,
+        mfs_app(msgs, rest, n3, gs, ls, and_l(MFS(msgs, n3, gs, ls), F8B(n3, gs, ls, cs, tb, rest), w),
+          f8b_mfs(n3, gs, ls, cs, tb, rest, wf)))
+    case M.St{+a, +b, c, net, gh0} M.HC{} M.Out{+nd, +msgs, M.Ghost{+gs, +ls, +cs, +tb}}:
+      +n3 = {N3{a, b, nd} : N3}
+      +wf = and_r(MFS(msgs, n3, gs, ls), F8B(n3, gs, ls, cs, tb, rest), w)
+      f8_net(n3, gs, ls, cs, tb, rest, M.mapp(msgs, rest), wf,
+        mfs_app(msgs, rest, n3, gs, ls, and_l(MFS(msgs, n3, gs, ls), F8B(n3, gs, ls, cs, tb, rest), w),
+          f8b_mfs(n3, gs, ls, cs, tb, rest, wf)))
+
+# the network: removing, picking out or copying a message keeps MFS
+def mfs_remove(ms: List<&2, M.Msg>, i: Nat, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +w: S.T(MFS(ms, n3, gs, ls))) -> S.T(MFS(M.remove(ms, i), n3, gs, ls)):
+  match ms i:
+    case Nil{} j:
+      Unit{}
+    case +m <> +r 0n:
+      and_r(MF(m, n3, gs, ls), MFS(r, n3, gs, ls), w)
+    case +m <> +r 1n+j:
+      and_i(MF(m, n3, gs, ls), MFS(M.remove(r, j), n3, gs, ls), and_l(MF(m, n3, gs, ls), MFS(r, n3, gs, ls), w),
+        mfs_remove(r, j, n3, gs, ls, and_r(MF(m, n3, gs, ls), MFS(r, n3, gs, ls), w)))
+
+def mmaybe8(m: Maybe<&2, M.Msg>, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>) -> Bool:
+  match m:
+    case None{}:
+      True{}
+    case Some{x}:
+      MF(x, n3, gs, ls)
+
+def mfs_nth(ms: List<&2, M.Msg>, i: Nat, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  w: S.T(MFS(ms, n3, gs, ls))) -> S.T(mmaybe8(M.nth(ms, i), n3, gs, ls)):
+  match ms i:
+    case Nil{} j:
+      Unit{}
+    case +m <> +r 0n:
+      and_l(MF(m, n3, gs, ls), MFS(r, n3, gs, ls), w)
+    case +m <> +r 1n+j:
+      mfs_nth(r, j, n3, gs, ls, and_r(MF(m, n3, gs, ls), MFS(r, n3, gs, ls), w))
+
+def mfs_dup(+ms: List<&2, M.Msg>, m: Maybe<&2, M.Msg>, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  hm: S.T(mmaybe8(m, n3, gs, ls)), w: S.T(MFS(ms, n3, gs, ls))) -> S.T(MFS(M.dup_go(ms, m), n3, gs, ls)):
+  match m:
+    case None{}:
+      w
+    case Some{+x}:
+      and_i(MF(x, n3, gs, ls), MFS(ms, n3, gs, ls), hm, w)
+
+def mfs_net(+s: M.St, w: S.T(INV8(s))) -> S.T(MFS(M.net_of(s), n3_of(s), ggs(M.gh_of(s)), gls(M.gh_of(s)))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, +cs, +tb}}:
+      f8b_mfs(N3{a, b, c}, gs, ls, cs, tb, net, w)
+
+def mfs_rm8(+s: M.St, +i: Nat, w: S.T(INV8(s)))
+  -> S.T(MFS(M.remove(M.net_of(s), i), n3_of(s), ggs(M.gh_of(s)), gls(M.gh_of(s)))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, +cs, +tb}}:
+      mfs_remove(net, i, N3{a, b, c}, gs, ls, f8b_mfs(N3{a, b, c}, gs, ls, cs, tb, net, w))
+
+def mfs_nth8(+s: M.St, +i: Nat, w: S.T(INV8(s)))
+  -> S.T(mmaybe8(M.nth(M.net_of(s), i), n3_of(s), ggs(M.gh_of(s)), gls(M.gh_of(s)))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, +cs, +tb}}:
+      mfs_nth(net, i, N3{a, b, c}, gs, ls, f8b_mfs(N3{a, b, c}, gs, ls, cs, tb, net, w))
+
+def mfs_dup8(+s: M.St, +i: Nat, w: S.T(INV8(s)))
+  -> S.T(MFS(M.dup(M.net_of(s), i), n3_of(s), ggs(M.gh_of(s)), gls(M.gh_of(s)))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, +cs, +tb}}:
+      +wn = f8b_mfs(N3{a, b, c}, gs, ls, cs, tb, net, w)
+      mfs_dup(net, M.nth(net, i), N3{a, b, c}, gs, ls, mfs_nth(net, i, N3{a, b, c}, gs, ls, wn), wn)
+
+def inv_utd2(+s: M.St, w: S.T(INV(s))) -> S.T(S.all_up_to_date(ggs(M.gh_of(s)))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, +cs, +tb}}:
+      inv_utd(M.St{a, b, c, net, M.Ghost{gs, ls, cs, tb}}, w)
+
+def f8_deliver(+s: M.St, +i: Nat, +ok1: Bool, +ok2: Bool, m: Maybe<&2, M.Msg>,
+  hm8: S.T(mmaybe8(m, n3_of(s), ggs(M.gh_of(s)), gls(M.gh_of(s)))), hm7: S.T(mmaybe(m, gtb(M.gh_of(s)))),
+  +w2: S.T(INV(s)), +w6: S.T(INV6(s)), +w7: S.T(INV7(s)), +w: S.T(INV8(s)))
+  -> S.T(INV8(M.deliver(s, i, ok1, ok2, m))):
+  match m:
+    case None{}:
+      w
+    case Some{+x}:
+      +n = M.msg_to(x)
+      +nd = M.get(s, n)
+      +gh = M.gh_of(s)
+      +rest = M.remove(M.net_of(s), i)
+      f8_inv(s, n, M.recv(n, nd, gh, x, ok1, ok2), rest,
+        h8_recv(x, nd, gh, ok1, ok2, M.get(s, M.other1(n)), M.get(s, M.other2(n)), rest,
+          f8_j(s, n, rest, w, mfs_rm8(s, i, w)), f7_j(s, n, rest, w7, mn_rm7(s, i, w7)),
+          tr(N3, k => S.T(MF(x, k, ggs(gh), gls(gh))), n3_of(s), place(n, nd, M.get(s, M.other1(n)), M.get(s, M.other2(n))),
+            sym(N3, place(n, nd, M.get(s, M.other1(n)), M.get(s, M.other2(n))), n3_of(s), place_get(s, n)), hm8),
+          hm7,
+          gl_of_vi(ggs(gh), n, M.term_of(nd), M.vote_of(nd), inv_vi(s, n, w2)),
+          inv6_al(s, w6), inv_utd2(s, w2)))
+
+def f8_setnet(+s: M.St, +l: List<&2, M.Msg>, +w: S.T(INV8(s)), h: S.T(MFS(l, n3_of(s), ggs(M.gh_of(s)), gls(M.gh_of(s)))))
+  -> S.T(INV8(M.set_net(s, l))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, +cs, +tb}}:
+      f8_net(N3{a, b, c}, gs, ls, cs, tb, net, l, w, h)
+
+def f8_step(+s: M.St, ev: M.Ev, +w2: S.T(INV(s)), +w6: S.T(INV6(s)), +w7: S.T(INV7(s)), +w: S.T(INV8(s)))
+  -> S.T(INV8(M.step(s, ev))):
+  match ev:
+    case M.Act{+n, +inp}:
+      +nd = M.get(s, n)
+      +gh = M.gh_of(s)
+      f8_inv(s, n, M.handle(n, nd, gh, inp), M.net_of(s),
+        h8_handle(n, nd, gh, inp, M.get(s, M.other1(n)), M.get(s, M.other2(n)), M.net_of(s),
+          f8_j(s, n, M.net_of(s), w, mfs_net(s, w)), f7_j(s, n, M.net_of(s), w7, mn_net(s, w7)),
+          gl_of_vi(ggs(gh), n, M.term_of(nd), M.vote_of(nd), inv_vi(s, n, w2)),
+          inv6_al(s, w6), inv_pw2(s, w2), inv_bn(s, n, w6), inv_utd2(s, w2)))
+    case M.Deliver{+i, +ok1, +ok2}:
+      f8_deliver(s, i, ok1, ok2, M.nth(M.net_of(s), i), mfs_nth8(s, i, w), mn_nth7(s, i, w7), w2, w6, w7, w)
+    case M.Drop{+i}:
+      f8_setnet(s, M.remove(M.net_of(s), i), w, mfs_rm8(s, i, w))
+    case M.Dup{+i}:
+      f8_setnet(s, M.dup(M.net_of(s), i), w, mfs_dup8(s, i, w))
+
+# laws 2, 6, 7 and 8 together, so one trace gives all four
+def INV2678(+s: M.St) -> Bool:
+  INV267(s) && INV8(s)
+
+def inv2678_reach(-s: M.St, r: M.Reach<s>) -> S.T(INV2678(s)):
+  match r:
+    case M.RInit{e}:
+      %e : S.T(INV2678(_))
+      Unit{}
+    case M.RStep{+p, r0, +ev, e}:
+      %e : S.T(INV2678(_))
+      +w = inv2678_reach(p, r0)
+      +w267 = and_l(INV267(p), INV8(p), w)
+      +w26 = and_l(INV26(p), INV7(p), w267)
+      +wj = and_l(INV(p), INV6(p), w26)
+      +we = and_r(INV(p), INV6(p), w26)
+      +w7 = and_r(INV26(p), INV7(p), w267)
+      +sp = M.step(p, ev)
+      and_i(INV267(sp), INV8(sp),
+        and_i(INV26(sp), INV7(sp), and_i(INV(sp), INV6(sp), j_step(p, ev, wj), e6_step(p, ev, we)), f7_step(p, ev, wj, we, w7)),
+        f8_step(p, ev, wj, we, w7, and_r(INV267(p), INV8(p), w)))
+
+# From the invariant to the law: a prefix below a log is a prefix of it
+def prefix_of_suf(+p: List<&2, M.Entry>, +w: List<&2, M.Entry>, +h: S.T(suf(p, w))) -> S.T(S.is_prefix(p, w)):
+  and_i(Nat.is_le(M.len(p), M.len(w)), S.same_log(p, M.upto(w, M.len(p))), suf_len(p, w, h),
+    tr(List<&2, M.Entry>, k => S.T(S.same_log(p, k)), p, M.upto(w, M.len(p)),
+      sym(List<&2, M.Entry>, M.upto(w, M.len(p)), p, suf_upto_eq(p, w, h)), same_log_refl(p)))
+
+def ha_all(+t: Nat, +k: Nat, +p: List<&2, M.Entry>, +q1: M.Host, +q2: M.Host, ls: List<&2, M.LeaderRec>,
+  +h: S.T(HA(p, t, ls))) -> S.T(S.holds_all(M.Commit{t, k, p, q1, q2}, ls)):
+  match ls:
+    case Nil{}:
+      Unit{}
+    case M.LeaderRec{+lh, +u, +w} <> +r:
+      +c = {M.Commit{t, k, p, q1, q2} : M.Commit}
+      +lr = {M.LeaderRec{lh, u, w} : M.LeaderRec}
+      and_i(S.holds_commit(c, lr), S.holds_all(c, r),
+        imp_from(Nat.is_lt(t, u), S.is_prefix(p, w),
+          +y => prefix_of_suf(p, w, imp_e(Nat.is_lt(t, u), suf(p, w), and_l(S.imp(Nat.is_lt(t, u), suf(p, w)), HA(p, t, r), h), y))),
+        ha_all(t, k, p, q1, q2, r, and_r(S.imp(Nat.is_lt(t, u), suf(p, w)), HA(p, t, r), h)))
+
+def cfs_lhc(cs: List<&2, M.Commit>, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +w: S.T(CFS(cs, n3, gs, ls))) -> S.T(S.leaders_hold_commits(cs, ls)):
+  match cs:
+    case Nil{}:
+      Unit{}
+    case M.Commit{+t, +k, +p, +q1, +q2} <> +r:
+      +c = {M.Commit{t, k, p, q1, q2} : M.Commit}
+      +e = (nonempty(p) && Nat.is_eq(M.head_epoch(p), t)) && HA(p, t, ls)
+      +w0 = and_l(CF(c, n3, gs, ls), CFS(r, n3, gs, ls), w)
+      +w1 = and_r(Bool.not(M.Host.eq(q1, q2)), HOLDSn(p, q1, t, get3(n3, q1), gs) && (HOLDSn(p, q2, t, get3(n3, q2), gs) && e), w0)
+      +w2 = and_r(HOLDSn(p, q1, t, get3(n3, q1), gs), HOLDSn(p, q2, t, get3(n3, q2), gs) && e, w1)
+      +w3 = and_r(HOLDSn(p, q2, t, get3(n3, q2), gs), e, w2)
+      and_i(S.holds_all(c, ls), S.leaders_hold_commits(r, ls),
+        ha_all(t, k, p, q1, q2, ls, and_r(nonempty(p) && Nat.is_eq(M.head_epoch(p), t), HA(p, t, ls), w3)),
+        cfs_lhc(r, n3, gs, ls, and_r(CF(c, n3, gs, ls), CFS(r, n3, gs, ls), w)))
+
+def l8_final(+s: M.St, +w: S.T(INV2678(s))) -> S.T(S.leaders_hold_commits(S.commits(s), S.leaders(s))):
+  match s:
+    case M.St{+a, +b, +c, +net, M.Ghost{+gs, +ls, +cs, +tb}}:
+      +st = {M.St{a, b, c, net, M.Ghost{gs, ls, cs, tb}} : M.St}
+      cfs_lhc(cs, N3{a, b, c}, gs, ls, f8b_cfs(N3{a, b, c}, gs, ls, cs, tb, net, and_r(INV267(st), INV8(st), w)))

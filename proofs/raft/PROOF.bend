@@ -72,3 +72,13 @@ def Laws.one_leader_per_term(s, r, i, j):
 # same record, so the logs below them are the same.
 def Laws.log_matching(s, r, h1, h2):
   L.l7_final(s, h1, h2, L.inv267_reach(s, r))
+
+# LAW 8: a commit's prefix lies below the logs of the two laptops the leader
+# counted, and every vote they give in a later term lies above it; a winner
+# of a later term has one of them as a voter, and its own log is at least as
+# up to date as that voter's, so it holds the prefix too (lemmas.bend,
+# "Law 8"). Leaders keep their progress records, and append answers on the
+# network, true of the followers' logs, so a commit only counts laptops that
+# really hold the prefix.
+def Laws.leaders_hold_commits(s, r):
+  L.l8_final(s, L.inv2678_reach(s, r))

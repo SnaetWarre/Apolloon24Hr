@@ -106,3 +106,12 @@ law log_matching:
   for +h1: M.Host
   for +h2: M.Host
   S.T(S.logs_match(M.log_of(M.get(s, h1)), M.log_of(M.get(s, h2))))
+
+# LAW 8: no committed entry is ever lost. In every reachable state, take any
+# commit in the history (the leader's log up to the committed seq, in the
+# leader's term) and any election win of a later term: the committed entries
+# are the oldest entries of the log the winner won with.
+law leaders_hold_commits:
+  for +s: M.St
+  for r: M.Reach<s>
+  S.T(S.leaders_hold_commits(S.commits(s), S.leaders(s)))
