@@ -10432,3 +10432,232 @@ def h8_append(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +their: N
         gl_up(ggs(gh), self, M.term_of(nd), their, hgl, hle),
         pick_case(M.Node, z => S.T(Nat.is_le(M.term_of(z), their)), need, bf, nd,
           +a => bf_term_le(nd, their, Some{from}, ok1, hle), +a => hle)))
+
+# The leader reads an append's answer
+# - - - - - - - - - - - - - - - - - -
+
+# two logs of records with the same top id are the same list
+def hid_none(a: List<&2, M.Entry>, h: S.T(M.opt_eq(M.head_id(a), None{}))) -> {a == [] : List<&2, M.Entry>}:
+  match a:
+    case Nil{}:
+      {==}
+    case M.Entry{e, i, k} <> r:
+      Empty.absurd({M.Entry{e, i, k} <> r == [] : List<&2, M.Entry>}, h)
+
+def hid_some(+tb: List<&2, List<&2, M.Entry>>, a: List<&2, M.Entry>, +j: Nat, ht: S.T(TC(tb, a)),
+  h: S.T(M.opt_eq(M.head_id(a), Some{j}))) -> {a == tget(tb, j) : List<&2, M.Entry>}:
+  match a:
+    case Nil{}:
+      Empty.absurd({[] == tget(tb, j) : List<&2, M.Entry>}, h)
+    case M.Entry{+e, +i, +k} <> +r:
+      +x = {M.Entry{e, i, k} : M.Entry}
+      tr(Nat, u => {x <> r == tget(tb, u) : List<&2, M.Entry>}, i, j, eq_sound(i, j, h),
+        leq_sound(x <> r, tget(tb, i), and_l(leq(x <> r, tget(tb, i)), TC(tb, r), ht)))
+
+def tc_hid(+tb: List<&2, List<&2, M.Entry>>, +a: List<&2, M.Entry>, +b: List<&2, M.Entry>, hid: Maybe<&2, Nat>,
+  ha: S.T(TC(tb, a)), hb: S.T(TC(tb, b)), hqa: S.T(M.opt_eq(M.head_id(a), hid)), hqb: S.T(M.opt_eq(M.head_id(b), hid)))
+  -> {a == b : List<&2, M.Entry>}:
+  match hid:
+    case None{}:
+      trans(List<&2, M.Entry>, a, [], b, hid_none(a, hqa), sym(List<&2, M.Entry>, b, [], hid_none(b, hqb)))
+    case Some{+j}:
+      trans(List<&2, M.Entry>, a, tget(tb, j), b, hid_some(tb, a, j, ha, hqa),
+        sym(List<&2, M.Entry>, b, tget(tb, j), hid_some(tb, b, j, hb, hqb)))
+
+def le_ext(p: Maybe<&2, M.Entry>, +l: List<&2, M.Entry>) -> S.T(Nat.is_le(M.len(l), M.len(M.ext(p, l)))):
+  match p:
+    case None{}:
+      le_refl(M.len(l))
+    case Some{e}:
+      le_succ(M.len(l))
+
+def setp_lead(nd: M.Node, h: M.Host, -x: M.Peer, hl: S.T(M.is_leader(M.role_of(nd))))
+  -> S.T(M.is_leader(M.role_of(M.set_peer_of(nd, h, x)))):
+  match nd h:
+    case M.Node{d, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} M.HA{}:
+      hl
+    case M.Node{d, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} M.HB{}:
+      hl
+    case M.Node{d, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} M.HC{}:
+      hl
+
+def setp_term(nd: M.Node, h: M.Host, -x: M.Peer) -> {M.term_of(M.set_peer_of(nd, h, x)) == M.term_of(nd) : Nat}:
+  match nd h:
+    case M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} M.HA{}:
+      {==}
+    case M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} M.HB{}:
+      {==}
+    case M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} M.HC{}:
+      {==}
+
+# progress hseq for q is good when the leader's log up to hseq is q's log
+# up to hseq, whose votes above the term hold it
+def pfq_eq(+q: M.Host, +t: Nat, +el: List<&2, M.Entry>, +ndq: M.Node, +gs: List<&2, M.Grant>, +hseq: Nat, -rs: Bool,
+  +asked: Nat, +hz: {M.upto(el, hseq) == M.upto(M.log_of(ndq), hseq) : List<&2, M.Entry>},
+  hle: S.T(Nat.is_le(hseq, M.len(el))), hgc: S.T(GC(gs, q, asked, M.upto(M.log_of(ndq), hseq))), he: {asked == t : Nat})
+  -> S.T(PFq(q, M.Peer{Some{hseq}, rs}, t, el, ndq, gs)):
+  +z = M.upto(M.log_of(ndq), hseq)
+  and_i(Nat.is_le(hseq, M.len(el)), HOLDSn(M.upto(el, hseq), q, t, ndq, gs), hle,
+    tr(List<&2, M.Entry>, k => S.T(HOLDSn(k, q, t, ndq, gs)), z, M.upto(el, hseq),
+      sym(List<&2, M.Entry>, M.upto(el, hseq), z, hz),
+      and_i(suf(z, M.log_of(ndq)), GC(gs, q, t, z), suf_upto(M.log_of(ndq), hseq),
+        tr(Nat, u => S.T(GC(gs, q, u, z)), asked, t, he, hgc))))
+
+# an accepted answer: its prefix lies below the leader's log
+def pfq_ok(+self: M.Host, nd: M.Node, +from: M.Host, +asked: Nat, +hseq: Nat, +hid: Maybe<&2, Nat>, -rs: Bool,
+  +x1: M.Node, +x2: M.Node, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +hq: S.T(RQ(from, self, asked, True{}, hseq, hid, place(self, nd, x1, x2), gs, ls)),
+  +hmine: S.T(M.is_leader(M.role_of(nd)) && Nat.is_eq(M.term_of(nd), asked)))
+  -> S.T(PFq(from, M.Peer{Some{hseq}, rs}, M.term_of(nd), M.ext(M.pending_of(nd), M.log_of(nd)),
+       get3(place(self, nd, x1, x2), from), gs)):
+  match nd:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      +n3 = place(self, nd0, x1, x2)
+      +lf = M.log_of(get3(n3, from))
+      +z = M.upto(lf, hseq)
+      +el = M.ext(p, l)
+      +lz = hasLR(ls, asked) && LFN(z, asked, get3(n3, self))
+      +h1 = and_l(Nat.is_le(hseq, M.len(lf)), RZ(z, from, self, asked, True{}, hid, n3, gs, ls), hq)
+      +h2 = and_r(Nat.is_le(hseq, M.len(lf)), RZ(z, from, self, asked, True{}, hid, n3, gs, ls), hq)
+      +h3 = and_r(M.opt_eq(M.head_id(z), hid), GC(gs, from, asked, z) && lz, h2)
+      +hgc = and_l(GC(gs, from, asked, z), lz, h3)
+      +hlf = and_r(hasLR(ls, asked), LFN(z, asked, get3(n3, self)), and_r(GC(gs, from, asked, z), lz, h3))
+      +hlf0 = tr(M.Node, k => S.T(LFN(z, asked, k)), get3(n3, self), nd0, get3_self(self, nd0, x1, x2), hlf)
+      +hs = imp_e(M.is_leader(r) && Nat.is_eq(t, asked), suf(z, el), hlf0, hmine)
+      +hlz = eq_sound(M.len(z), hseq, len_upto(lf, hseq, h1))
+      +hz = tr(Nat, u => {M.upto(el, u) == z : List<&2, M.Entry>}, M.len(z), hseq, hlz, suf_upto_eq(z, el, hs))
+      +hle = tr(Nat, u => S.T(Nat.is_le(u, M.len(el))), M.len(z), hseq, hlz, suf_len(z, el, hs))
+      pfq_eq(from, t, el, get3(n3, from), gs, hseq, rs, asked, hz, hle, hgc,
+        eq_sound(asked, t, eq_sym(t, asked, and_r(M.is_leader(r), Nat.is_eq(t, asked), hmine))))
+
+# a behind answer the leader can continue from: the two logs have the same
+# id at hseq, so the same list up to it
+def pfq_cont(+self: M.Host, nd: M.Node, +from: M.Host, +asked: Nat, +hseq: Nat, +hid: Maybe<&2, Nat>, -rs: Bool,
+  +x1: M.Node, +x2: M.Node, +tb: List<&2, List<&2, M.Entry>>, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +hq: S.T(RQ(from, self, asked, False{}, hseq, hid, place(self, nd, x1, x2), gs, ls)),
+  +hmine: S.T(M.is_leader(M.role_of(nd)) && Nat.is_eq(M.term_of(nd), asked)),
+  +hcc: S.T(M.can_continue(M.log_of(nd), hseq, hid)), +htl: S.T(TC(tb, M.log_of(nd))),
+  +htf: S.T(TC(tb, M.log_of(get3(place(self, nd, x1, x2), from)))))
+  -> S.T(PFq(from, M.Peer{Some{hseq}, rs}, M.term_of(nd), M.ext(M.pending_of(nd), M.log_of(nd)),
+       get3(place(self, nd, x1, x2), from), gs)):
+  match nd:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      +n3 = place(self, nd0, x1, x2)
+      +lf = M.log_of(get3(n3, from))
+      +z = M.upto(lf, hseq)
+      +el = M.ext(p, l)
+      +h2 = and_r(Nat.is_le(hseq, M.len(lf)), RZ(z, from, self, asked, False{}, hid, n3, gs, ls), hq)
+      +hqz = and_l(M.opt_eq(M.head_id(z), hid), GC(gs, from, asked, z) && True{}, h2)
+      +hgc = and_l(GC(gs, from, asked, z), True{}, and_r(M.opt_eq(M.head_id(z), hid), GC(gs, from, asked, z) && True{}, h2))
+      +c2 = Nat.is_eq(hseq, 0n) || M.opt_eq(M.entry_id(l, hseq), hid)
+      +hcl = ngt_le(hseq, M.len(l), and_l(Bool.not(Nat.is_gt(hseq, M.len(l))), c2, hcc))
+      +hsame = or_e(Nat.is_eq(hseq, 0n), M.opt_eq(M.entry_id(l, hseq), hid), and_r(Bool.not(Nat.is_gt(hseq, M.len(l))), c2, hcc),
+                 {M.upto(l, hseq) == z : List<&2, M.Entry>},
+                 +y => tr(Nat, u => {M.upto(l, u) == M.upto(lf, u) : List<&2, M.Entry>}, 0n, hseq,
+                         sym(Nat, hseq, 0n, eq_sound(hseq, 0n, y)),
+                         trans(List<&2, M.Entry>, M.upto(l, 0n), [], M.upto(lf, 0n), upto_zero(l),
+                           sym(List<&2, M.Entry>, M.upto(lf, 0n), [], upto_zero(lf)))),
+                 +y => tc_hid(tb, M.upto(l, hseq), z, hid, tc_upto(tb, l, hseq, htl), tc_upto(tb, lf, hseq, htf),
+                         tr(Maybe<&2, Nat>, k => S.T(M.opt_eq(k, hid)), M.entry_id(l, hseq), M.head_id(M.upto(l, hseq)),
+                           eid_upto(l, hseq, hcl), y), hqz))
+      pfq_eq(from, t, el, get3(n3, from), gs, hseq, rs, asked,
+        trans(List<&2, M.Entry>, M.upto(el, hseq), M.upto(l, hseq), z, upto_ext(p, l, hseq, hcl), hsame),
+        le_trans(hseq, M.len(l), M.len(el), hcl, le_ext(p, l)), hgc,
+        eq_sound(asked, t, eq_sym(t, asked, and_r(M.is_leader(r), Nat.is_eq(t, asked), hmine))))
+
+def h8_rep_cont(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +hseq: Nat, +r: M.Reason, cont: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest),
+  hc: S.T(S.imp(cont, S.imp(M.is_leader(M.role_of(nd)),
+    PFq(from, M.Peer{Some{hseq}, M.peer_resync(M.peer_of(M.mem_of(nd), from))}, M.term_of(nd),
+      M.ext(M.pending_of(nd), M.log_of(nd)), get3(place(self, nd, x1, x2), from), ggs(gh))))))
+  -> H8Out(self, M.rep_cont(nd, gh, from, hseq, r, cont), x1, x2, rest):
+  match cont:
+    case True{}:
+      h8_setp(self, nd, gh, from, M.Peer{Some{hseq}, M.peer_resync(M.peer_of(M.mem_of(nd), from))}, x1, x2, rest, w, hc)
+    case False{}:
+      h8_setp(self, nd, gh, from, M.Peer{None{}, M.is_behind(r) || M.is_diverged(r)}, x1, x2, rest, w,
+        imp_yes(M.is_leader(M.role_of(nd)), True{}, Unit{}))
+
+def h8_rep_ok(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +asked: Nat, +hseq: Nat, +r: M.Reason,
+  +hid: Maybe<&2, Nat>, ok: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest),
+  +w7: FN(self, nd, gh, x1, x2, rest),
+  +hm: S.T(S.imp(ok || M.is_behind(r), RQ(from, self, asked, ok, hseq, hid, place(self, nd, x1, x2), ggs(gh), gls(gh)))),
+  +hmine: S.T(M.is_leader(M.role_of(nd)) && Nat.is_eq(M.term_of(nd), asked)),
+  +hgl: S.T(GL(ggs(gh), self, M.term_of(nd))), +hal: S.T(AL(gls(gh), ggs(gh))), +hut: S.T(S.all_up_to_date(ggs(gh))))
+  -> H8Out(self, M.rep_ok(self, nd, gh, from, hseq, r, hid, ok), x1, x2, rest):
+  match ok:
+    case True{}:
+      +gs = ggs(gh)
+      +ls = gls(gh)
+      +n3 = place(self, nd, x1, x2)
+      +el = M.ext(M.pending_of(nd), M.log_of(nd))
+      +hl = and_l(M.is_leader(M.role_of(nd)), Nat.is_eq(M.term_of(nd), asked), hmine)
+      +x = {M.Peer{Some{hseq}, False{}} : M.Peer}
+      +nd1 = M.set_peer_of(nd, from, x)
+      h8_advance(self, nd1, gh, x1, x2, rest,
+        h8_setp(self, nd, gh, from, x, x1, x2, rest, w,
+          imp_yes(M.is_leader(M.role_of(nd)), PFq(from, x, M.term_of(nd), el, get3(n3, from), gs),
+            pfq_ok(self, nd, from, asked, hseq, hid, False{}, x1, x2, gs, ls, hm, hmine))),
+        setp_lead(nd, from, x, hl),
+        tr(Nat, k => S.T(GL(gs, self, k)), M.term_of(nd), M.term_of(nd1),
+          sym(Nat, M.term_of(nd1), M.term_of(nd), setp_term(nd, from, x)), hgl),
+        hal, hut)
+    case False{}:
+      +gs = ggs(gh)
+      +ls = gls(gh)
+      +tb = gtb(gh)
+      +n3 = place(self, nd, x1, x2)
+      +el = M.ext(M.pending_of(nd), M.log_of(nd))
+      +cc = M.can_continue(M.log_of(nd), hseq, hid)
+      +cont = M.is_behind(r) && cc
+      +rs = M.peer_resync(M.peer_of(M.mem_of(nd), from))
+      +pf = PFq(from, M.Peer{Some{hseq}, rs}, M.term_of(nd), el, get3(n3, from), gs)
+      h8_rep_cont(self, nd, gh, from, hseq, r, cont, x1, x2, rest, w,
+        imp_from(cont, S.imp(M.is_leader(M.role_of(nd)), pf),
+          +y => imp_yes(M.is_leader(M.role_of(nd)), pf,
+            pfq_cont(self, nd, from, asked, hseq, hid, rs, x1, x2, tb, gs, ls,
+              imp_e(M.is_behind(r), RQ(from, self, asked, False{}, hseq, hid, n3, gs, ls), hm, and_l(M.is_behind(r), cc, y)),
+              hmine, and_r(M.is_behind(r), cc, y),
+              ni_tc(self, nd, tb, ls, fb_ni(self, nd, tb, ls, x1, x2, rest, w7)),
+              ni_tc(from, get3(n3, from), tb, ls, ni3(self, nd, tb, ls, x1, x2, rest, from, w7))))))
+
+def h8_rep_higher(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +asked: Nat, +rterm: Nat, +ok: Bool,
+  +r: M.Reason, +hseq: Nat, +hid: Maybe<&2, Nat>, +ok1: Bool, higher: Bool, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest), +w7: FN(self, nd, gh, x1, x2, rest),
+  +hm: S.T(S.imp(ok || M.is_behind(r), RQ(from, self, asked, ok, hseq, hid, place(self, nd, x1, x2), ggs(gh), gls(gh)))),
+  +hmine: S.T(M.is_leader(M.role_of(nd)) && Nat.is_eq(M.term_of(nd), asked)),
+  +hgl: S.T(GL(ggs(gh), self, M.term_of(nd))), +hal: S.T(AL(gls(gh), ggs(gh))), +hut: S.T(S.all_up_to_date(ggs(gh))),
+  hh: S.T(S.imp(higher, Nat.is_le(M.term_of(nd), rterm))))
+  -> H8Out(self, M.rep_higher(self, nd, gh, from, rterm, ok, r, hseq, hid, ok1, higher), x1, x2, rest):
+  match higher:
+    case True{}:
+      h8_bf(self, nd, gh, rterm, None{}, ok1, x1, x2, rest, w, hh)
+    case False{}:
+      h8_rep_ok(self, nd, gh, from, asked, hseq, r, hid, ok, x1, x2, rest, w, w7, hm, hmine, hgl, hal, hut)
+
+def h8_rep_mine(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +asked: Nat, +rterm: Nat, +ok: Bool,
+  +r: M.Reason, +hseq: Nat, +hid: Maybe<&2, Nat>, +ok1: Bool, mine: Bool, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest), +w7: FN(self, nd, gh, x1, x2, rest),
+  +hm: S.T(S.imp(ok || M.is_behind(r), RQ(from, self, asked, ok, hseq, hid, place(self, nd, x1, x2), ggs(gh), gls(gh)))),
+  +hgl: S.T(GL(ggs(gh), self, M.term_of(nd))), +hal: S.T(AL(gls(gh), ggs(gh))), +hut: S.T(S.all_up_to_date(ggs(gh))),
+  hmn: S.T(S.imp(mine, M.is_leader(M.role_of(nd)) && Nat.is_eq(M.term_of(nd), asked))))
+  -> H8Out(self, M.rep_mine(self, nd, gh, from, rterm, ok, r, hseq, hid, ok1, mine), x1, x2, rest):
+  match mine:
+    case False{}:
+      w
+    case True{}:
+      h8_rep_higher(self, nd, gh, from, asked, rterm, ok, r, hseq, hid, ok1, Nat.is_gt(rterm, M.term_of(nd)), x1, x2, rest,
+        w, w7, hm, hmn, hgl, hal, hut,
+        imp_from(Nat.is_gt(rterm, M.term_of(nd)), Nat.is_le(M.term_of(nd), rterm), +y => gt_le(rterm, M.term_of(nd), y)))
+
+def h8_app_rep(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +asked: Nat, +rterm: Nat, +ok: Bool,
+  +r: M.Reason, +hseq: Nat, +hid: Maybe<&2, Nat>, +ok1: Bool, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest), +w7: FN(self, nd, gh, x1, x2, rest),
+  +hm: S.T(MF(M.AppRep{from, self, asked, rterm, ok, r, hseq, hid}, place(self, nd, x1, x2), ggs(gh), gls(gh))),
+  +hgl: S.T(GL(ggs(gh), self, M.term_of(nd))), +hal: S.T(AL(gls(gh), ggs(gh))), +hut: S.T(S.all_up_to_date(ggs(gh))))
+  -> H8Out(self, M.on_app_rep(self, nd, gh, from, asked, rterm, ok, r, hseq, hid, ok1), x1, x2, rest):
+  +mine = M.is_leader(M.role_of(nd)) && Nat.is_eq(M.term_of(nd), asked)
+  h8_rep_mine(self, nd, gh, from, asked, rterm, ok, r, hseq, hid, ok1, mine, x1, x2, rest, w, w7, hm, hgl, hal, hut,
+    imp_from(mine, mine, +y => y))
