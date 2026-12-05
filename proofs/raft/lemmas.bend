@@ -7634,3 +7634,509 @@ def ha_commit(+ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>, +tb: List<&2, 
   ha_of(p, t, maxT(ls), ls,
     hab_all(ls, gs, tb, p, t, maxT(ls), s1, v, q2, hal, hlf, hvi, hq, hgc, hgf, hut, hsr, hfw, hrw, hne, hep),
     bnd_max(ls))
+
+# The law 8 invariant
+# -------------------
+# Facts that name another laptop's log read it from N3, the three laptops'
+# nodes. place puts the acting laptop's node in its slot, with x1 the node of
+# other1(self) and x2 the node of other2(self).
+
+type N3 is Data:
+  N3{a: M.Node, b: M.Node, c: M.Node}
+
+def get3(n: N3, h: M.Host) -> M.Node:
+  N3{a, b, c} = n
+  match h:
+    case M.HA{}:
+      a
+    case M.HB{}:
+      b
+    case M.HC{}:
+      c
+
+def place(self: M.Host, nd: M.Node, x1: M.Node, x2: M.Node) -> N3:
+  match self:
+    case M.HA{}:
+      N3{nd, x1, x2}
+    case M.HB{}:
+      N3{x1, nd, x2}
+    case M.HC{}:
+      N3{x1, x2, nd}
+
+def gcs(gh: M.Ghost) -> List<&2, M.Commit>:
+  M.Ghost{gs, ls, cs, tb} = gh
+  cs
+
+# y lies below q's log, and q's votes above t hold y
+def HOLDSn(+y: List<&2, M.Entry>, +q: M.Host, +t: Nat, nd: M.Node, +gs: List<&2, M.Grant>) -> Bool:
+  suf(y, M.log_of(nd)) && GC(gs, q, t, y)
+
+# a commit: its two laptops differ and hold the prefix, the prefix is not
+# empty and its top term is the commit's, and every win above it holds it
+def CF(+c: M.Commit, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>) -> Bool:
+  match c:
+    case M.Commit{+t, k, +p, +q1, +q2}:
+      Bool.not(M.Host.eq(q1, q2)) && (HOLDSn(p, q1, t, get3(n3, q1), gs) && (HOLDSn(p, q2, t, get3(n3, q2), gs)
+        && ((nonempty(p) && Nat.is_eq(M.head_epoch(p), t)) && HA(p, t, ls))))
+
+def CFS(cs: List<&2, M.Commit>, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>) -> Bool:
+  match cs:
+    case Nil{}:
+      True{}
+    case +c <> r:
+      CF(c, n3, gs, ls) && CFS(r, n3, gs, ls)
+
+# a leader's progress for follower q: q holds the leader's log up to the seq
+def PFq(+q: M.Host, x: M.Peer, +t: Nat, +el: List<&2, M.Entry>, +ndq: M.Node, +gs: List<&2, M.Grant>) -> Bool:
+  match x:
+    case M.Peer{None{}, rs}:
+      True{}
+    case M.Peer{Some{+v}, rs}:
+      Nat.is_le(v, M.len(el)) && HOLDSn(M.upto(el, v), q, t, ndq, gs)
+
+def pend_ep(p: Maybe<&2, M.Entry>, +t: Nat) -> Bool:
+  match p:
+    case None{}:
+      True{}
+    case Some{M.Entry{e, i, k}}:
+      Nat.is_eq(e, t)
+
+# the progress for the two other laptops (y1, y2 their nodes)
+def PP(+h: M.Host, +pa: M.Peer, +pb: M.Peer, +pc: M.Peer, +t: Nat, +el: List<&2, M.Entry>, +y1: M.Node, +y2: M.Node,
+  +gs: List<&2, M.Grant>) -> Bool:
+  match h:
+    case M.HA{}:
+      PFq(M.HB{}, pb, t, el, y1, gs) && PFq(M.HC{}, pc, t, el, y2, gs)
+    case M.HB{}:
+      PFq(M.HA{}, pa, t, el, y1, gs) && PFq(M.HC{}, pc, t, el, y2, gs)
+    case M.HC{}:
+      PFq(M.HA{}, pa, t, el, y1, gs) && PFq(M.HB{}, pb, t, el, y2, gs)
+
+# one laptop h, with y1, y2 the nodes of other1(h), other2(h): its log's top
+# term is at most its term; a leader's pending write is of its term, its log
+# with the write lies above its win's log, and its progress is good; a
+# candidate's own votes in its term name its log
+def NF(+h: M.Host, nd: M.Node, +y1: M.Node, +y2: M.Node, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>) -> Bool:
+  match nd:
+    case M.Node{M.Disk{+t, v, +l}, M.Mem{+r, ld, f, c, +p, e, +pa, +pb, +pc}}:
+      Nat.is_le(M.head_epoch(l), t)
+        && (S.imp(M.is_leader(r), pend_ep(p, t) && (hasLRw(ls, t, M.ext(p, l)) && PP(h, pa, pb, pc, t, M.ext(p, l), y1, y2, gs)))
+          && S.imp(M.is_candidate(r), all_own(gs, h, t, l)))
+
+def NFS(n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>) -> Bool:
+  match n3:
+    case N3{+a, +b, +c}:
+      NF(M.HA{}, a, b, c, gs, ls) && (NF(M.HB{}, b, a, c, gs, ls) && NF(M.HC{}, c, a, b, gs, ls))
+
+# if nd leads term t, y lies below its log with the pending write
+def LFN(+y: List<&2, M.Entry>, +t: Nat, nd: M.Node) -> Bool:
+  match nd:
+    case M.Node{M.Disk{+tn, v, +l}, M.Mem{+r, ld, f, c, +p, e, pa, pb, pc}}:
+      S.imp(M.is_leader(r) && Nat.is_eq(tn, t), suf(y, M.ext(p, l)))
+
+# an append answer from f to h: f's log up to hseq has the id hid, f's votes
+# above the term asked hold it, and an accepted answer's prefix lies below
+# h's log while h leads that term
+def RZ(+z: List<&2, M.Entry>, +f: M.Host, +h: M.Host, +asked: Nat, +ok: Bool, +hid: Maybe<&2, Nat>, +n3: N3,
+  +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>) -> Bool:
+  M.opt_eq(M.head_id(z), hid) && (GC(gs, f, asked, z) && S.imp(ok, hasLR(ls, asked) && LFN(z, asked, get3(n3, h))))
+
+def RQ(+f: M.Host, +h: M.Host, +asked: Nat, +ok: Bool, +hseq: Nat, +hid: Maybe<&2, Nat>, +n3: N3,
+  +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>) -> Bool:
+  Nat.is_le(hseq, M.len(M.log_of(get3(n3, f))))
+    && RZ(M.upto(M.log_of(get3(n3, f)), hseq), f, h, asked, ok, hid, n3, gs, ls)
+
+def MF(m: M.Msg, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>) -> Bool:
+  match m:
+    case M.VoteReq{+c, to, +pre, +T, +clog}:
+      S.imp(Bool.not(pre), has_ownc(gs, c, T, clog))
+    case M.VoteRep{from, to, pre, asked, t, granted, ldr}:
+      True{}
+    case M.AppReq{+h, to, +t, prev, pid, +es, +resync, +base}:
+      S.imp(Bool.not(resync), hasLR(ls, t) && (Nat.is_le(M.head_epoch(M.app(es, base)), t) && LFN(M.app(es, base), t, get3(n3, h))))
+    case M.AppRep{+f, +h, +asked, rt, +ok, +r, +hseq, +hid}:
+      S.imp(ok || M.is_behind(r), RQ(f, h, asked, ok, hseq, hid, n3, gs, ls))
+
+def MFS(ms: List<&2, M.Msg>, +n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>) -> Bool:
+  match ms:
+    case Nil{}:
+      True{}
+    case +m <> r:
+      MF(m, n3, gs, ls) && MFS(r, n3, gs, ls)
+
+def TF(+tb: List<&2, List<&2, M.Entry>>, +ls: List<&2, M.LeaderRec>) -> Bool:
+  SR(tb) && (FWT(tb) && RW(tb, ls))
+
+def F8B(+n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, net: List<&2, M.Msg>) -> Bool:
+  TF(tb, ls) && (LFS(ls, gs, tb) && (GFS(gs, gs, tb) && (CFS(cs, n3, gs, ls) && (NFS(n3, gs, ls) && MFS(net, n3, gs, ls)))))
+
+# the invariant while laptop self handles an event, and once it is done
+def H8(+self: M.Host, nd: M.Node, +gh: M.Ghost, x1: M.Node, x2: M.Node, rest: List<&2, M.Msg>) -> Data:
+  S.T(F8B(place(self, nd, x1, x2), ggs(gh), gls(gh), gcs(gh), gtb(gh), rest))
+
+def H8Out(+self: M.Host, o: M.Out, +x1: M.Node, +x2: M.Node, rest: List<&2, M.Msg>) -> Data:
+  M.Out{+nd, msgs, +gh} = o
+  S.T(MFS(msgs, place(self, nd, x1, x2), ggs(gh), gls(gh))
+    && F8B(place(self, nd, x1, x2), ggs(gh), gls(gh), gcs(gh), gtb(gh), rest))
+
+# Pieces of F8B
+def f8b_mk(+n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, +net: List<&2, M.Msg>, a: S.T(TF(tb, ls)), b: S.T(LFS(ls, gs, tb)),
+  c: S.T(GFS(gs, gs, tb)), d: S.T(CFS(cs, n3, gs, ls)), e: S.T(NFS(n3, gs, ls)), f: S.T(MFS(net, n3, gs, ls)))
+  -> S.T(F8B(n3, gs, ls, cs, tb, net)):
+  and_i(TF(tb, ls), LFS(ls, gs, tb) && (GFS(gs, gs, tb) && (CFS(cs, n3, gs, ls) && (NFS(n3, gs, ls) && MFS(net, n3, gs, ls)))), a,
+    and_i(LFS(ls, gs, tb), GFS(gs, gs, tb) && (CFS(cs, n3, gs, ls) && (NFS(n3, gs, ls) && MFS(net, n3, gs, ls))), b,
+      and_i(GFS(gs, gs, tb), CFS(cs, n3, gs, ls) && (NFS(n3, gs, ls) && MFS(net, n3, gs, ls)), c,
+        and_i(CFS(cs, n3, gs, ls), NFS(n3, gs, ls) && MFS(net, n3, gs, ls), d,
+          and_i(NFS(n3, gs, ls), MFS(net, n3, gs, ls), e, f)))))
+
+def f8b_tf(-n3: N3, -gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, -cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, -net: List<&2, M.Msg>, w: S.T(F8B(n3, gs, ls, cs, tb, net))) -> S.T(TF(tb, ls)):
+  and_l(TF(tb, ls), LFS(ls, gs, tb) && (GFS(gs, gs, tb) && (CFS(cs, n3, gs, ls) && (NFS(n3, gs, ls) && MFS(net, n3, gs, ls)))), w)
+
+def f8b_r1(-n3: N3, -gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, -cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, -net: List<&2, M.Msg>, w: S.T(F8B(n3, gs, ls, cs, tb, net)))
+  -> S.T(LFS(ls, gs, tb) && (GFS(gs, gs, tb) && (CFS(cs, n3, gs, ls) && (NFS(n3, gs, ls) && MFS(net, n3, gs, ls))))):
+  and_r(TF(tb, ls), LFS(ls, gs, tb) && (GFS(gs, gs, tb) && (CFS(cs, n3, gs, ls) && (NFS(n3, gs, ls) && MFS(net, n3, gs, ls)))), w)
+
+def f8b_lfs(+n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, +net: List<&2, M.Msg>, w: S.T(F8B(n3, gs, ls, cs, tb, net))) -> S.T(LFS(ls, gs, tb)):
+  and_l(LFS(ls, gs, tb), GFS(gs, gs, tb) && (CFS(cs, n3, gs, ls) && (NFS(n3, gs, ls) && MFS(net, n3, gs, ls))),
+    f8b_r1(n3, gs, ls, cs, tb, net, w))
+
+def f8b_r2(+n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, +net: List<&2, M.Msg>, w: S.T(F8B(n3, gs, ls, cs, tb, net)))
+  -> S.T(GFS(gs, gs, tb) && (CFS(cs, n3, gs, ls) && (NFS(n3, gs, ls) && MFS(net, n3, gs, ls)))):
+  and_r(LFS(ls, gs, tb), GFS(gs, gs, tb) && (CFS(cs, n3, gs, ls) && (NFS(n3, gs, ls) && MFS(net, n3, gs, ls))),
+    f8b_r1(n3, gs, ls, cs, tb, net, w))
+
+def f8b_gfs(+n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, +net: List<&2, M.Msg>, w: S.T(F8B(n3, gs, ls, cs, tb, net))) -> S.T(GFS(gs, gs, tb)):
+  and_l(GFS(gs, gs, tb), CFS(cs, n3, gs, ls) && (NFS(n3, gs, ls) && MFS(net, n3, gs, ls)), f8b_r2(n3, gs, ls, cs, tb, net, w))
+
+def f8b_r3(+n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, +net: List<&2, M.Msg>, w: S.T(F8B(n3, gs, ls, cs, tb, net)))
+  -> S.T(CFS(cs, n3, gs, ls) && (NFS(n3, gs, ls) && MFS(net, n3, gs, ls))):
+  and_r(GFS(gs, gs, tb), CFS(cs, n3, gs, ls) && (NFS(n3, gs, ls) && MFS(net, n3, gs, ls)), f8b_r2(n3, gs, ls, cs, tb, net, w))
+
+def f8b_cfs(+n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, +net: List<&2, M.Msg>, w: S.T(F8B(n3, gs, ls, cs, tb, net))) -> S.T(CFS(cs, n3, gs, ls)):
+  and_l(CFS(cs, n3, gs, ls), NFS(n3, gs, ls) && MFS(net, n3, gs, ls), f8b_r3(n3, gs, ls, cs, tb, net, w))
+
+def f8b_nfs(+n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, +net: List<&2, M.Msg>, w: S.T(F8B(n3, gs, ls, cs, tb, net))) -> S.T(NFS(n3, gs, ls)):
+  and_l(NFS(n3, gs, ls), MFS(net, n3, gs, ls),
+    and_r(CFS(cs, n3, gs, ls), NFS(n3, gs, ls) && MFS(net, n3, gs, ls), f8b_r3(n3, gs, ls, cs, tb, net, w)))
+
+def f8b_mfs(+n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, +net: List<&2, M.Msg>, w: S.T(F8B(n3, gs, ls, cs, tb, net))) -> S.T(MFS(net, n3, gs, ls)):
+  and_r(NFS(n3, gs, ls), MFS(net, n3, gs, ls),
+    and_r(CFS(cs, n3, gs, ls), NFS(n3, gs, ls) && MFS(net, n3, gs, ls), f8b_r3(n3, gs, ls, cs, tb, net, w)))
+
+# Logs that only grow
+# -------------------
+
+# a step's change at one laptop: if it leads afterwards, it led the same term
+# before with its log (and pending write) below the new one, or no win of
+# that term was in the history before
+def GRL(+nd: M.Node, +nd2: M.Node, +ls: List<&2, M.LeaderRec>) -> Bool:
+  S.imp(M.is_leader(M.role_of(nd2)),
+    ((M.is_leader(M.role_of(nd)) && Nat.is_eq(M.term_of(nd), M.term_of(nd2)))
+      && suf(M.ext(M.pending_of(nd), M.log_of(nd)), M.ext(M.pending_of(nd2), M.log_of(nd2))))
+    || noLRt(ls, M.term_of(nd2)))
+
+def G1(+nd: M.Node, +nd2: M.Node, +ls: List<&2, M.LeaderRec>) -> Bool:
+  suf(M.log_of(nd), M.log_of(nd2)) && GRL(nd, nd2, ls)
+
+def G3(+n3: N3, +n3b: N3, +ls: List<&2, M.LeaderRec>) -> Bool:
+  G1(get3(n3, M.HA{}), get3(n3b, M.HA{}), ls) && (G1(get3(n3, M.HB{}), get3(n3b, M.HB{}), ls)
+    && G1(get3(n3, M.HC{}), get3(n3b, M.HC{}), ls))
+
+def grl_refl(+x: M.Node, +ls: List<&2, M.LeaderRec>) -> S.T(GRL(x, x, ls)):
+  +el = M.ext(M.pending_of(x), M.log_of(x))
+  +a0 = M.is_leader(M.role_of(x)) && Nat.is_eq(M.term_of(x), M.term_of(x))
+  imp_from(M.is_leader(M.role_of(x)), (a0 && suf(el, el)) || noLRt(ls, M.term_of(x)),
+    +a => or_l(a0 && suf(el, el), noLRt(ls, M.term_of(x)),
+      and_i(a0, suf(el, el), and_i(M.is_leader(M.role_of(x)), Nat.is_eq(M.term_of(x), M.term_of(x)), a, eq_refl(M.term_of(x))),
+        suf_refl(el))))
+
+def g1_refl(+x: M.Node, +ls: List<&2, M.LeaderRec>) -> S.T(G1(x, x, ls)):
+  and_i(suf(M.log_of(x), M.log_of(x)), GRL(x, x, ls), suf_refl(M.log_of(x)), grl_refl(x, ls))
+
+def g3_get(+n3: N3, +n3b: N3, +ls: List<&2, M.LeaderRec>, +q: M.Host, +w: S.T(G3(n3, n3b, ls)))
+  -> S.T(G1(get3(n3, q), get3(n3b, q), ls)):
+  match q:
+    case M.HA{}:
+      and_l(G1(get3(n3, M.HA{}), get3(n3b, M.HA{}), ls),
+        G1(get3(n3, M.HB{}), get3(n3b, M.HB{}), ls) && G1(get3(n3, M.HC{}), get3(n3b, M.HC{}), ls), w)
+    case M.HB{}:
+      and_l(G1(get3(n3, M.HB{}), get3(n3b, M.HB{}), ls), G1(get3(n3, M.HC{}), get3(n3b, M.HC{}), ls),
+        and_r(G1(get3(n3, M.HA{}), get3(n3b, M.HA{}), ls),
+          G1(get3(n3, M.HB{}), get3(n3b, M.HB{}), ls) && G1(get3(n3, M.HC{}), get3(n3b, M.HC{}), ls), w))
+    case M.HC{}:
+      and_r(G1(get3(n3, M.HB{}), get3(n3b, M.HB{}), ls), G1(get3(n3, M.HC{}), get3(n3b, M.HC{}), ls),
+        and_r(G1(get3(n3, M.HA{}), get3(n3b, M.HA{}), ls),
+          G1(get3(n3, M.HB{}), get3(n3b, M.HB{}), ls) && G1(get3(n3, M.HC{}), get3(n3b, M.HC{}), ls), w))
+
+def holds_grow(+y: List<&2, M.Entry>, +q: M.Host, +t: Nat, +nd: M.Node, +nd2: M.Node, +gs: List<&2, M.Grant>,
+  +h: S.T(suf(M.log_of(nd), M.log_of(nd2))), +w: S.T(HOLDSn(y, q, t, nd, gs))) -> S.T(HOLDSn(y, q, t, nd2, gs)):
+  and_i(suf(y, M.log_of(nd2)), GC(gs, q, t, y),
+    suf_trans(y, M.log_of(nd), M.log_of(nd2), and_l(suf(y, M.log_of(nd)), GC(gs, q, t, y), w), h),
+    and_r(suf(y, M.log_of(nd)), GC(gs, q, t, y), w))
+
+def g1_suf(+nd: M.Node, +nd2: M.Node, +ls: List<&2, M.LeaderRec>, w: S.T(G1(nd, nd2, ls)))
+  -> S.T(suf(M.log_of(nd), M.log_of(nd2))):
+  and_l(suf(M.log_of(nd), M.log_of(nd2)), GRL(nd, nd2, ls), w)
+
+def g1_grl(+nd: M.Node, +nd2: M.Node, +ls: List<&2, M.LeaderRec>, w: S.T(G1(nd, nd2, ls))) -> S.T(GRL(nd, nd2, ls)):
+  and_r(suf(M.log_of(nd), M.log_of(nd2)), GRL(nd, nd2, ls), w)
+
+def g3_suf(+n3: N3, +n3b: N3, +ls: List<&2, M.LeaderRec>, +q: M.Host, +w: S.T(G3(n3, n3b, ls)))
+  -> S.T(suf(M.log_of(get3(n3, q)), M.log_of(get3(n3b, q)))):
+  g1_suf(get3(n3, q), get3(n3b, q), ls, g3_get(n3, n3b, ls, q, w))
+
+def cf_grow(+c: M.Commit, +n3: N3, +n3b: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +hg: S.T(G3(n3, n3b, ls)), +w: S.T(CF(c, n3, gs, ls))) -> S.T(CF(c, n3b, gs, ls)):
+  match c:
+    case M.Commit{+t, k, +p, +q1, +q2}:
+      +a = Bool.not(M.Host.eq(q1, q2))
+      +e = (nonempty(p) && Nat.is_eq(M.head_epoch(p), t)) && HA(p, t, ls)
+      +w1 = and_r(a, HOLDSn(p, q1, t, get3(n3, q1), gs) && (HOLDSn(p, q2, t, get3(n3, q2), gs) && e), w)
+      +w2 = and_r(HOLDSn(p, q1, t, get3(n3, q1), gs), HOLDSn(p, q2, t, get3(n3, q2), gs) && e, w1)
+      and_i(a, HOLDSn(p, q1, t, get3(n3b, q1), gs) && (HOLDSn(p, q2, t, get3(n3b, q2), gs) && e),
+        and_l(a, HOLDSn(p, q1, t, get3(n3, q1), gs) && (HOLDSn(p, q2, t, get3(n3, q2), gs) && e), w),
+        and_i(HOLDSn(p, q1, t, get3(n3b, q1), gs), HOLDSn(p, q2, t, get3(n3b, q2), gs) && e,
+          holds_grow(p, q1, t, get3(n3, q1), get3(n3b, q1), gs, g3_suf(n3, n3b, ls, q1, hg),
+            and_l(HOLDSn(p, q1, t, get3(n3, q1), gs), HOLDSn(p, q2, t, get3(n3, q2), gs) && e, w1)),
+          and_i(HOLDSn(p, q2, t, get3(n3b, q2), gs), e,
+            holds_grow(p, q2, t, get3(n3, q2), get3(n3b, q2), gs, g3_suf(n3, n3b, ls, q2, hg),
+              and_l(HOLDSn(p, q2, t, get3(n3, q2), gs), e, w2)),
+            and_r(HOLDSn(p, q2, t, get3(n3, q2), gs), e, w2))))
+
+def cfs_grow(cs: List<&2, M.Commit>, +n3: N3, +n3b: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +hg: S.T(G3(n3, n3b, ls)), +w: S.T(CFS(cs, n3, gs, ls))) -> S.T(CFS(cs, n3b, gs, ls)):
+  match cs:
+    case Nil{}:
+      Unit{}
+    case +c <> +r:
+      and_i(CF(c, n3b, gs, ls), CFS(r, n3b, gs, ls), cf_grow(c, n3, n3b, gs, ls, hg, and_l(CF(c, n3, gs, ls), CFS(r, n3, gs, ls), w)),
+        cfs_grow(r, n3, n3b, gs, ls, hg, and_r(CF(c, n3, gs, ls), CFS(r, n3, gs, ls), w)))
+
+def lfn_grow(+y: List<&2, M.Entry>, +t: Nat, nd: M.Node, nd2: M.Node, +ls: List<&2, M.LeaderRec>,
+  +hl: S.T(hasLR(ls, t)), +hg: S.T(GRL(nd, nd2, ls)), +w: S.T(LFN(y, t, nd))) -> S.T(LFN(y, t, nd2)):
+  match nd nd2:
+    case M.Node{M.Disk{+t1, v1, +l1}, M.Mem{+r1, ld1, f1, c1, +p1, e1, pa1, pb1, pc1}}
+         M.Node{M.Disk{+t2, v2, +l2}, M.Mem{+r2, ld2, f2, c2, +p2, e2, pa2, pb2, pc2}}:
+      +e1x = M.ext(p1, l1)
+      +e2x = M.ext(p2, l2)
+      +a0 = (M.is_leader(r1) && Nat.is_eq(t1, t2)) && suf(e1x, e2x)
+      imp_from(M.is_leader(r2) && Nat.is_eq(t2, t), suf(y, e2x),
+        +a => or_e(a0, noLRt(ls, t2), imp_e(M.is_leader(r2), a0 || noLRt(ls, t2), hg, and_l(M.is_leader(r2), Nat.is_eq(t2, t), a)),
+          S.T(suf(y, e2x)),
+          +b => suf_trans(y, e1x, e2x,
+            imp_e(M.is_leader(r1) && Nat.is_eq(t1, t), suf(y, e1x), w,
+              and_i(M.is_leader(r1), Nat.is_eq(t1, t), and_l(M.is_leader(r1), Nat.is_eq(t1, t2), and_l(M.is_leader(r1) && Nat.is_eq(t1, t2), suf(e1x, e2x), b)),
+                eq_trans(t1, t2, t, and_r(M.is_leader(r1), Nat.is_eq(t1, t2), and_l(M.is_leader(r1) && Nat.is_eq(t1, t2), suf(e1x, e2x), b)),
+                  and_r(M.is_leader(r2), Nat.is_eq(t2, t), a)))),
+            and_r(M.is_leader(r1) && Nat.is_eq(t1, t2), suf(e1x, e2x), b)),
+          +b => Empty.absurd(S.T(suf(y, e2x)),
+            not_e(Nat.is_eq(t, t2), hlr_ne(ls, t, t2, hl, b), eq_sym(t2, t, and_r(M.is_leader(r2), Nat.is_eq(t2, t), a))))))
+
+def rz_grow(+z: List<&2, M.Entry>, +f: M.Host, +h: M.Host, +asked: Nat, +ok: Bool, +hid: Maybe<&2, Nat>, +n3: N3,
+  +n3b: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +hg: S.T(G3(n3, n3b, ls)),
+  +w: S.T(RZ(z, f, h, asked, ok, hid, n3, gs, ls))) -> S.T(RZ(z, f, h, asked, ok, hid, n3b, gs, ls)):
+  +a = M.opt_eq(M.head_id(z), hid)
+  +b = GC(gs, f, asked, z)
+  +wr = and_r(a, b && S.imp(ok, hasLR(ls, asked) && LFN(z, asked, get3(n3, h))), w)
+  and_i(a, b && S.imp(ok, hasLR(ls, asked) && LFN(z, asked, get3(n3b, h))),
+    and_l(a, b && S.imp(ok, hasLR(ls, asked) && LFN(z, asked, get3(n3, h))), w),
+    and_i(b, S.imp(ok, hasLR(ls, asked) && LFN(z, asked, get3(n3b, h))),
+      and_l(b, S.imp(ok, hasLR(ls, asked) && LFN(z, asked, get3(n3, h))), wr),
+      imp_from(ok, hasLR(ls, asked) && LFN(z, asked, get3(n3b, h)),
+        +y => +x = imp_e(ok, hasLR(ls, asked) && LFN(z, asked, get3(n3, h)),
+                and_r(b, S.imp(ok, hasLR(ls, asked) && LFN(z, asked, get3(n3, h))), wr), y)
+          and_i(hasLR(ls, asked), LFN(z, asked, get3(n3b, h)), and_l(hasLR(ls, asked), LFN(z, asked, get3(n3, h)), x),
+            lfn_grow(z, asked, get3(n3, h), get3(n3b, h), ls, and_l(hasLR(ls, asked), LFN(z, asked, get3(n3, h)), x),
+              g1_grl(get3(n3, h), get3(n3b, h), ls, g3_get(n3, n3b, ls, h, hg)),
+              and_r(hasLR(ls, asked), LFN(z, asked, get3(n3, h)), x))))))
+
+def rq_grow(+f: M.Host, +h: M.Host, +asked: Nat, +ok: Bool, +hseq: Nat, +hid: Maybe<&2, Nat>, +n3: N3, +n3b: N3,
+  +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +hg: S.T(G3(n3, n3b, ls)),
+  +w: S.T(RQ(f, h, asked, ok, hseq, hid, n3, gs, ls))) -> S.T(RQ(f, h, asked, ok, hseq, hid, n3b, gs, ls)):
+  +l1 = M.log_of(get3(n3, f))
+  +l2 = M.log_of(get3(n3b, f))
+  +hs = g3_suf(n3, n3b, ls, f, hg)
+  +hle = and_l(Nat.is_le(hseq, M.len(l1)), RZ(M.upto(l1, hseq), f, h, asked, ok, hid, n3, gs, ls), w)
+  and_i(Nat.is_le(hseq, M.len(l2)), RZ(M.upto(l2, hseq), f, h, asked, ok, hid, n3b, gs, ls),
+    le_trans(hseq, M.len(l1), M.len(l2), hle, suf_len(l1, l2, hs)),
+    tr(List<&2, M.Entry>, k => S.T(RZ(k, f, h, asked, ok, hid, n3b, gs, ls)), M.upto(l1, hseq), M.upto(l2, hseq),
+      sym(List<&2, M.Entry>, M.upto(l2, hseq), M.upto(l1, hseq), upto_suf(l1, l2, hseq, hs, hle)),
+      rz_grow(M.upto(l1, hseq), f, h, asked, ok, hid, n3, n3b, gs, ls, hg,
+        and_r(Nat.is_le(hseq, M.len(l1)), RZ(M.upto(l1, hseq), f, h, asked, ok, hid, n3, gs, ls), w))))
+
+def mf_grow(m: M.Msg, +n3: N3, +n3b: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +hg: S.T(G3(n3, n3b, ls)), +w: S.T(MF(m, n3, gs, ls))) -> S.T(MF(m, n3b, gs, ls)):
+  match m:
+    case M.VoteReq{+c, to, +pre, +T, +clog}:
+      w
+    case M.VoteRep{from, to, pre, asked, t, granted, ldr}:
+      Unit{}
+    case M.AppReq{+h, to, +t, prev, pid, +es, +resync, +base}:
+      +y0 = M.app(es, base)
+      +a = Nat.is_le(M.head_epoch(y0), t)
+      imp_from(Bool.not(resync), hasLR(ls, t) && (a && LFN(y0, t, get3(n3b, h))),
+        +y => +x = imp_e(Bool.not(resync), hasLR(ls, t) && (a && LFN(y0, t, get3(n3, h))), w, y)
+          +x2 = and_r(hasLR(ls, t), a && LFN(y0, t, get3(n3, h)), x)
+          and_i(hasLR(ls, t), a && LFN(y0, t, get3(n3b, h)), and_l(hasLR(ls, t), a && LFN(y0, t, get3(n3, h)), x),
+            and_i(a, LFN(y0, t, get3(n3b, h)), and_l(a, LFN(y0, t, get3(n3, h)), x2),
+              lfn_grow(y0, t, get3(n3, h), get3(n3b, h), ls, and_l(hasLR(ls, t), a && LFN(y0, t, get3(n3, h)), x),
+                g1_grl(get3(n3, h), get3(n3b, h), ls, g3_get(n3, n3b, ls, h, hg)),
+                and_r(a, LFN(y0, t, get3(n3, h)), x2)))))
+    case M.AppRep{+f, +h, +asked, rt, +ok, +r, +hseq, +hid}:
+      imp_from(ok || M.is_behind(r), RQ(f, h, asked, ok, hseq, hid, n3b, gs, ls),
+        +y => rq_grow(f, h, asked, ok, hseq, hid, n3, n3b, gs, ls, hg,
+          imp_e(ok || M.is_behind(r), RQ(f, h, asked, ok, hseq, hid, n3, gs, ls), w, y)))
+
+def mfs_grow(ms: List<&2, M.Msg>, +n3: N3, +n3b: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +hg: S.T(G3(n3, n3b, ls)), +w: S.T(MFS(ms, n3, gs, ls))) -> S.T(MFS(ms, n3b, gs, ls)):
+  match ms:
+    case Nil{}:
+      Unit{}
+    case +m <> +r:
+      and_i(MF(m, n3b, gs, ls), MFS(r, n3b, gs, ls), mf_grow(m, n3, n3b, gs, ls, hg, and_l(MF(m, n3, gs, ls), MFS(r, n3, gs, ls), w)),
+        mfs_grow(r, n3, n3b, gs, ls, hg, and_r(MF(m, n3, gs, ls), MFS(r, n3, gs, ls), w)))
+
+def pfq_grow(+q: M.Host, x: M.Peer, +t: Nat, +el: List<&2, M.Entry>, +ndq: M.Node, +ndq2: M.Node, +gs: List<&2, M.Grant>,
+  +h: S.T(suf(M.log_of(ndq), M.log_of(ndq2))), +w: S.T(PFq(q, x, t, el, ndq, gs))) -> S.T(PFq(q, x, t, el, ndq2, gs)):
+  match x:
+    case M.Peer{None{}, rs}:
+      Unit{}
+    case M.Peer{Some{+v}, rs}:
+      and_i(Nat.is_le(v, M.len(el)), HOLDSn(M.upto(el, v), q, t, ndq2, gs),
+        and_l(Nat.is_le(v, M.len(el)), HOLDSn(M.upto(el, v), q, t, ndq, gs), w),
+        holds_grow(M.upto(el, v), q, t, ndq, ndq2, gs, h,
+          and_r(Nat.is_le(v, M.len(el)), HOLDSn(M.upto(el, v), q, t, ndq, gs), w)))
+
+def pp_grow(+h: M.Host, +pa: M.Peer, +pb: M.Peer, +pc: M.Peer, +t: Nat, +el: List<&2, M.Entry>, +y1: M.Node,
+  +y2: M.Node, +z1: M.Node, +z2: M.Node, +gs: List<&2, M.Grant>, +h1: S.T(suf(M.log_of(y1), M.log_of(z1))),
+  +h2: S.T(suf(M.log_of(y2), M.log_of(z2))), +w: S.T(PP(h, pa, pb, pc, t, el, y1, y2, gs)))
+  -> S.T(PP(h, pa, pb, pc, t, el, z1, z2, gs)):
+  match h:
+    case M.HA{}:
+      and_i(PFq(M.HB{}, pb, t, el, z1, gs), PFq(M.HC{}, pc, t, el, z2, gs),
+        pfq_grow(M.HB{}, pb, t, el, y1, z1, gs, h1, and_l(PFq(M.HB{}, pb, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), w)),
+        pfq_grow(M.HC{}, pc, t, el, y2, z2, gs, h2, and_r(PFq(M.HB{}, pb, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), w)))
+    case M.HB{}:
+      and_i(PFq(M.HA{}, pa, t, el, z1, gs), PFq(M.HC{}, pc, t, el, z2, gs),
+        pfq_grow(M.HA{}, pa, t, el, y1, z1, gs, h1, and_l(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), w)),
+        pfq_grow(M.HC{}, pc, t, el, y2, z2, gs, h2, and_r(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), w)))
+    case M.HC{}:
+      and_i(PFq(M.HA{}, pa, t, el, z1, gs), PFq(M.HB{}, pb, t, el, z2, gs),
+        pfq_grow(M.HA{}, pa, t, el, y1, z1, gs, h1, and_l(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HB{}, pb, t, el, y2, gs), w)),
+        pfq_grow(M.HB{}, pb, t, el, y2, z2, gs, h2, and_r(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HB{}, pb, t, el, y2, gs), w)))
+
+def nf_grow(+h: M.Host, nd: M.Node, +y1: M.Node, +y2: M.Node, +z1: M.Node, +z2: M.Node, +gs: List<&2, M.Grant>,
+  +ls: List<&2, M.LeaderRec>, +h1: S.T(suf(M.log_of(y1), M.log_of(z1))), +h2: S.T(suf(M.log_of(y2), M.log_of(z2))),
+  +w: S.T(NF(h, nd, y1, y2, gs, ls))) -> S.T(NF(h, nd, z1, z2, gs, ls)):
+  match nd:
+    case M.Node{M.Disk{+t, v, +l}, M.Mem{+r, ld, f, c, +p, e, +pa, +pb, +pc}}:
+      +el = M.ext(p, l)
+      +ca = S.imp(M.is_candidate(r), all_own(gs, h, t, l))
+      +la = pend_ep(p, t) && (hasLRw(ls, t, el) && PP(h, pa, pb, pc, t, el, y1, y2, gs))
+      +lb = pend_ep(p, t) && (hasLRw(ls, t, el) && PP(h, pa, pb, pc, t, el, z1, z2, gs))
+      +wr = and_r(Nat.is_le(M.head_epoch(l), t), S.imp(M.is_leader(r), la) && ca, w)
+      and_i(Nat.is_le(M.head_epoch(l), t), S.imp(M.is_leader(r), lb) && ca, and_l(Nat.is_le(M.head_epoch(l), t), S.imp(M.is_leader(r), la) && ca, w),
+        and_i(S.imp(M.is_leader(r), lb), ca,
+          imp_from(M.is_leader(r), lb,
+            +y => +x = imp_e(M.is_leader(r), la, and_l(S.imp(M.is_leader(r), la), ca, wr), y)
+              +x2 = and_r(pend_ep(p, t), hasLRw(ls, t, el) && PP(h, pa, pb, pc, t, el, y1, y2, gs), x)
+              and_i(pend_ep(p, t), hasLRw(ls, t, el) && PP(h, pa, pb, pc, t, el, z1, z2, gs),
+                and_l(pend_ep(p, t), hasLRw(ls, t, el) && PP(h, pa, pb, pc, t, el, y1, y2, gs), x),
+                and_i(hasLRw(ls, t, el), PP(h, pa, pb, pc, t, el, z1, z2, gs),
+                  and_l(hasLRw(ls, t, el), PP(h, pa, pb, pc, t, el, y1, y2, gs), x2),
+                  pp_grow(h, pa, pb, pc, t, el, y1, y2, z1, z2, gs, h1, h2,
+                    and_r(hasLRw(ls, t, el), PP(h, pa, pb, pc, t, el, y1, y2, gs), x2))))),
+          and_r(S.imp(M.is_leader(r), la), ca, wr)))
+
+# the invariant, carried to a new N3 whose logs grew
+def f8_parts(+n3: N3, +n3b: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, +net: List<&2, M.Msg>, +w: S.T(F8B(n3, gs, ls, cs, tb, net)),
+  +hg: S.T(G3(n3, n3b, ls)), hn: S.T(NFS(n3b, gs, ls))) -> S.T(F8B(n3b, gs, ls, cs, tb, net)):
+  f8b_mk(n3b, gs, ls, cs, tb, net, f8b_tf(n3, gs, ls, cs, tb, net, w), f8b_lfs(n3, gs, ls, cs, tb, net, w),
+    f8b_gfs(n3, gs, ls, cs, tb, net, w), cfs_grow(cs, n3, n3b, gs, ls, hg, f8b_cfs(n3, gs, ls, cs, tb, net, w)), hn,
+    mfs_grow(net, n3, n3b, gs, ls, hg, f8b_mfs(n3, gs, ls, cs, tb, net, w)))
+
+def g1_mk(+nd: M.Node, +nd2: M.Node, +ls: List<&2, M.LeaderRec>, hs: S.T(suf(M.log_of(nd), M.log_of(nd2))),
+  hg: S.T(GRL(nd, nd2, ls))) -> S.T(G1(nd, nd2, ls)):
+  and_i(suf(M.log_of(nd), M.log_of(nd2)), GRL(nd, nd2, ls), hs, hg)
+
+# a change to self's node whose log grew
+def f8_node(+self: M.Host, +nd: M.Node, +nd2: M.Node, +gh: M.Ghost, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: H8(self, nd, gh, x1, x2, rest), +hs: S.T(suf(M.log_of(nd), M.log_of(nd2))), +hg: S.T(GRL(nd, nd2, gls(gh))),
+  +hn: S.T(NF(self, nd2, x1, x2, ggs(gh), gls(gh)))) -> H8(self, nd2, gh, x1, x2, rest):
+  match self:
+    case M.HA{}:
+      +gs = ggs(gh)
+      +ls = gls(gh)
+      +cs = gcs(gh)
+      +tb = gtb(gh)
+      +g1 = g1_mk(nd, nd2, ls, hs, hg)
+      +r1 = g1_refl(x1, ls)
+      +r2 = g1_refl(x2, ls)
+      +s1 = suf_refl(M.log_of(x1))
+      +s2 = suf_refl(M.log_of(x2))
+      +n3 = {N3{nd, x1, x2} : N3}
+      +nf = f8b_nfs(n3, gs, ls, cs, tb, rest, w)
+      +nr = and_r(NF(M.HA{}, nd, x1, x2, gs, ls), NF(M.HB{}, x1, nd, x2, gs, ls) && NF(M.HC{}, x2, nd, x1, gs, ls), nf)
+      f8_parts(n3, N3{nd2, x1, x2}, gs, ls, cs, tb, rest, w,
+        and_i(G1(nd, nd2, ls), G1(x1, x1, ls) && G1(x2, x2, ls), g1, and_i(G1(x1, x1, ls), G1(x2, x2, ls), r1, r2)),
+        and_i(NF(M.HA{}, nd2, x1, x2, gs, ls), NF(M.HB{}, x1, nd2, x2, gs, ls) && NF(M.HC{}, x2, nd2, x1, gs, ls), hn,
+          and_i(NF(M.HB{}, x1, nd2, x2, gs, ls), NF(M.HC{}, x2, nd2, x1, gs, ls),
+            nf_grow(M.HB{}, x1, nd, x2, nd2, x2, gs, ls, hs, s2,
+              and_l(NF(M.HB{}, x1, nd, x2, gs, ls), NF(M.HC{}, x2, nd, x1, gs, ls), nr)),
+            nf_grow(M.HC{}, x2, nd, x1, nd2, x1, gs, ls, hs, s1,
+              and_r(NF(M.HB{}, x1, nd, x2, gs, ls), NF(M.HC{}, x2, nd, x1, gs, ls), nr)))))
+    case M.HB{}:
+      +gs = ggs(gh)
+      +ls = gls(gh)
+      +cs = gcs(gh)
+      +tb = gtb(gh)
+      +g1 = g1_mk(nd, nd2, ls, hs, hg)
+      +r1 = g1_refl(x1, ls)
+      +r2 = g1_refl(x2, ls)
+      +s1 = suf_refl(M.log_of(x1))
+      +s2 = suf_refl(M.log_of(x2))
+      +n3 = {N3{x1, nd, x2} : N3}
+      +nf = f8b_nfs(n3, gs, ls, cs, tb, rest, w)
+      +nr = and_r(NF(M.HA{}, x1, nd, x2, gs, ls), NF(M.HB{}, nd, x1, x2, gs, ls) && NF(M.HC{}, x2, x1, nd, gs, ls), nf)
+      f8_parts(n3, N3{x1, nd2, x2}, gs, ls, cs, tb, rest, w,
+        and_i(G1(x1, x1, ls), G1(nd, nd2, ls) && G1(x2, x2, ls), r1, and_i(G1(nd, nd2, ls), G1(x2, x2, ls), g1, r2)),
+        and_i(NF(M.HA{}, x1, nd2, x2, gs, ls), NF(M.HB{}, nd2, x1, x2, gs, ls) && NF(M.HC{}, x2, x1, nd2, gs, ls),
+          nf_grow(M.HA{}, x1, nd, x2, nd2, x2, gs, ls, hs, s2,
+            and_l(NF(M.HA{}, x1, nd, x2, gs, ls), NF(M.HB{}, nd, x1, x2, gs, ls) && NF(M.HC{}, x2, x1, nd, gs, ls), nf)),
+          and_i(NF(M.HB{}, nd2, x1, x2, gs, ls), NF(M.HC{}, x2, x1, nd2, gs, ls), hn,
+            nf_grow(M.HC{}, x2, x1, nd, x1, nd2, gs, ls, s1, hs,
+              and_r(NF(M.HB{}, nd, x1, x2, gs, ls), NF(M.HC{}, x2, x1, nd, gs, ls), nr)))))
+    case M.HC{}:
+      +gs = ggs(gh)
+      +ls = gls(gh)
+      +cs = gcs(gh)
+      +tb = gtb(gh)
+      +g1 = g1_mk(nd, nd2, ls, hs, hg)
+      +r1 = g1_refl(x1, ls)
+      +r2 = g1_refl(x2, ls)
+      +s1 = suf_refl(M.log_of(x1))
+      +s2 = suf_refl(M.log_of(x2))
+      +n3 = {N3{x1, x2, nd} : N3}
+      +nf = f8b_nfs(n3, gs, ls, cs, tb, rest, w)
+      +nr = and_r(NF(M.HA{}, x1, x2, nd, gs, ls), NF(M.HB{}, x2, x1, nd, gs, ls) && NF(M.HC{}, nd, x1, x2, gs, ls), nf)
+      f8_parts(n3, N3{x1, x2, nd2}, gs, ls, cs, tb, rest, w,
+        and_i(G1(x1, x1, ls), G1(x2, x2, ls) && G1(nd, nd2, ls), r1, and_i(G1(x2, x2, ls), G1(nd, nd2, ls), r2, g1)),
+        and_i(NF(M.HA{}, x1, x2, nd2, gs, ls), NF(M.HB{}, x2, x1, nd2, gs, ls) && NF(M.HC{}, nd2, x1, x2, gs, ls),
+          nf_grow(M.HA{}, x1, x2, nd, x2, nd2, gs, ls, s2, hs,
+            and_l(NF(M.HA{}, x1, x2, nd, gs, ls), NF(M.HB{}, x2, x1, nd, gs, ls) && NF(M.HC{}, nd, x1, x2, gs, ls), nf)),
+          and_i(NF(M.HB{}, x2, x1, nd2, gs, ls), NF(M.HC{}, nd2, x1, x2, gs, ls),
+            nf_grow(M.HB{}, x2, x1, nd, x1, nd2, gs, ls, s1, hs,
+              and_l(NF(M.HB{}, x2, x1, nd, gs, ls), NF(M.HC{}, nd, x1, x2, gs, ls), nr)),
+            hn)))
