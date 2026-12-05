@@ -115,3 +115,12 @@ law leaders_hold_commits:
   for +s: M.St
   for r: M.Reach<s>
   S.T(S.leaders_hold_commits(S.commits(s), S.leaders(s)))
+
+# LAW 9: no lap is counted twice. In every reachable state, no laptop's log
+# holds two writes with the same request id, so running a log applies each
+# client write (a lap) at most once.
+law no_lap_counted_twice:
+  for +s: M.St
+  for r: M.Reach<s>
+  for +h: M.Host
+  S.T(S.reqs_unique(M.log_of(M.get(s, h))))

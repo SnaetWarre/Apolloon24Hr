@@ -82,3 +82,10 @@ def Laws.log_matching(s, r, h1, h2):
 # really hold the prefix.
 def Laws.leaders_hold_commits(s, r):
   L.l8_final(s, L.inv2678_reach(s, r))
+
+# LAW 9: every record in the ghost table has a top write whose request id is
+# in no entry below it, since a leader checks its log for the id before it
+# writes (lemmas.bend, "Law 9"). Every log is a chain of records (law 7), so
+# no log holds one request id twice.
+def Laws.no_lap_counted_twice(s, r, h):
+  L.l9_final(s, h, L.inv2678_reach(s, r))

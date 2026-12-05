@@ -151,3 +151,20 @@ def leaders_hold_commits(cs: List<&2, M.Commit>, +ls: List<&2, M.LeaderRec>) -> 
       True{}
     case c <> r:
       holds_all(c, ls) && leaders_hold_commits(r, ls)
+
+# a write's request id is in no entry below it (a new leader's empty entry
+# carries no request id)
+def req_fresh(k: M.EKind, +t: List<&2, M.Entry>) -> Bool:
+  match k:
+    case M.NewLeader{}:
+      True{}
+    case M.Write{q}:
+      Bool.not(M.has_req(t, q))
+
+# no two writes in the log carry the same request id
+def reqs_unique(xs: List<&2, M.Entry>) -> Bool:
+  match xs:
+    case Nil{}:
+      True{}
+    case M.Entry{e, i, k} <> +t:
+      req_fresh(k, t) && reqs_unique(t)
