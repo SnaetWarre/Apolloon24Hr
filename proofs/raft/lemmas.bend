@@ -9343,3 +9343,151 @@ def h8_write(+self: M.Host, nd: M.Node, gh: M.Ghost, +req: Nat, +x1: M.Node, +x2
       w
     case M.Node{M.Disk{t, v, l}, M.Mem{M.Candidate{}, ld, f, c, p, e, pa, pb, pc}} gh0:
       w
+
+# Campaign: a follower becomes a candidate in a new term and votes for itself
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+# the term stored, the vote not: a follower in a higher term
+def h8_term_fol(+self: M.Host, nd: M.Node, +gh: M.Ghost, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: H8(self, nd, gh, x1, x2, rest), hf: S.T(M.is_follower(M.role_of(nd))))
+  -> H8(self, M.set_term(nd, 1n+M.term_of(nd), True{}), gh, x1, x2, rest):
+  match nd:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{M.Follower{}, +ld, +f, +c, +p, +e, +pa, +pb, +pc}}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{M.Follower{}, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      f8_node(self, nd0, M.Node{M.Disk{1n+t, v, l}, M.Mem{M.Follower{}, ld, f, c, p, e, pa, pb, pc}}, gh, x1, x2, rest, w,
+        suf_refl(l), Unit{},
+        and_i(Nat.is_le(M.head_epoch(l), 1n+t), True{},
+          le_up(M.head_epoch(l), t, nf_n1(self, nd0, x1, x2, ggs(gh), gls(gh), f8_nf(self, nd0, gh, x1, x2, rest, w))),
+          Unit{}))
+    case M.Node{M.Disk{t, v, l}, M.Mem{M.Candidate{}, ld, f, c, p, e, pa, pb, pc}}:
+      Empty.absurd(H8(self, M.set_term(M.Node{M.Disk{t, v, l}, M.Mem{M.Candidate{}, ld, f, c, p, e, pa, pb, pc}}, 1n+t, True{}),
+        gh, x1, x2, rest), hf)
+    case M.Node{M.Disk{t, v, l}, M.Mem{M.Leader{}, ld, f, c, p, e, pa, pb, pc}}:
+      Empty.absurd(H8(self, M.set_term(M.Node{M.Disk{t, v, l}, M.Mem{M.Leader{}, ld, f, c, p, e, pa, pb, pc}}, 1n+t, True{}),
+        gh, x1, x2, rest), hf)
+
+def hoc_head(+c: M.Host, +u: Nat, +vl: List<&2, M.Entry>, +cl: List<&2, M.Entry>, +gs: List<&2, M.Grant>)
+  -> S.T(has_ownc(M.Grant{c, u, c, vl, cl} <> gs, c, u, cl)):
+  +c0 = M.Host.eq(c, c) && (Nat.is_eq(u, u) && M.Host.eq(c, c))
+  or_l(c0 && leq(cl, cl), has_ownc(gs, c, u, cl),
+    and_i(c0, leq(cl, cl),
+      and_i(M.Host.eq(c, c), Nat.is_eq(u, u) && M.Host.eq(c, c), heq_refl(c),
+        and_i(Nat.is_eq(u, u), M.Host.eq(c, c), eq_refl(u), heq_refl(c))),
+      leq_refl(cl)))
+
+# a vote by another laptop than h is not h's own vote
+def aok_nv(+gv: M.Host, +gu: Nat, +gc: M.Host, +gcl: List<&2, M.Entry>, +h: M.Host, +t: Nat, +l: List<&2, M.Entry>,
+  +hne: S.T(Bool.not(M.Host.eq(gv, h)))) -> S.T(AOK(gv, gu, gc, gcl, h, t, l)):
+  imp_from(M.Host.eq(gv, h) && (Nat.is_eq(gu, t) && M.Host.eq(gc, h)), leq(gcl, l),
+    +a => Empty.absurd(S.T(leq(gcl, l)),
+      not_e(M.Host.eq(gv, h), hne, and_l(M.Host.eq(gv, h), Nat.is_eq(gu, t) && M.Host.eq(gc, h), a))))
+
+# a vote by self: only self's own node can be its candidate
+def nc3_vote(+self: M.Host, +gu: Nat, +gc: M.Host, +gcl: List<&2, M.Entry>, +nd: M.Node, +x1: M.Node, +x2: M.Node,
+  +h: S.T(NC(self, gu, gc, gcl, self, nd))) -> S.T(NC3(self, gu, gc, gcl, place(self, nd, x1, x2))):
+  match self:
+    case M.HA{}:
+      and_i(NC(M.HA{}, gu, gc, gcl, M.HA{}, nd), NC(M.HA{}, gu, gc, gcl, M.HB{}, x1) && NC(M.HA{}, gu, gc, gcl, M.HC{}, x2), h,
+        and_i(NC(M.HA{}, gu, gc, gcl, M.HB{}, x1), NC(M.HA{}, gu, gc, gcl, M.HC{}, x2),
+          imp_yes(M.is_candidate(M.role_of(x1)), AOK(M.HA{}, gu, gc, gcl, M.HB{}, M.term_of(x1), M.log_of(x1)),
+            aok_nv(M.HA{}, gu, gc, gcl, M.HB{}, M.term_of(x1), M.log_of(x1), Unit{})),
+          imp_yes(M.is_candidate(M.role_of(x2)), AOK(M.HA{}, gu, gc, gcl, M.HC{}, M.term_of(x2), M.log_of(x2)),
+            aok_nv(M.HA{}, gu, gc, gcl, M.HC{}, M.term_of(x2), M.log_of(x2), Unit{}))))
+    case M.HB{}:
+      and_i(NC(M.HB{}, gu, gc, gcl, M.HA{}, x1), NC(M.HB{}, gu, gc, gcl, M.HB{}, nd) && NC(M.HB{}, gu, gc, gcl, M.HC{}, x2),
+        imp_yes(M.is_candidate(M.role_of(x1)), AOK(M.HB{}, gu, gc, gcl, M.HA{}, M.term_of(x1), M.log_of(x1)),
+          aok_nv(M.HB{}, gu, gc, gcl, M.HA{}, M.term_of(x1), M.log_of(x1), Unit{})),
+        and_i(NC(M.HB{}, gu, gc, gcl, M.HB{}, nd), NC(M.HB{}, gu, gc, gcl, M.HC{}, x2), h,
+          imp_yes(M.is_candidate(M.role_of(x2)), AOK(M.HB{}, gu, gc, gcl, M.HC{}, M.term_of(x2), M.log_of(x2)),
+            aok_nv(M.HB{}, gu, gc, gcl, M.HC{}, M.term_of(x2), M.log_of(x2), Unit{}))))
+    case M.HC{}:
+      and_i(NC(M.HC{}, gu, gc, gcl, M.HA{}, x1), NC(M.HC{}, gu, gc, gcl, M.HB{}, x2) && NC(M.HC{}, gu, gc, gcl, M.HC{}, nd),
+        imp_yes(M.is_candidate(M.role_of(x1)), AOK(M.HC{}, gu, gc, gcl, M.HA{}, M.term_of(x1), M.log_of(x1)),
+          aok_nv(M.HC{}, gu, gc, gcl, M.HA{}, M.term_of(x1), M.log_of(x1), Unit{})),
+        and_i(NC(M.HC{}, gu, gc, gcl, M.HB{}, x2), NC(M.HC{}, gu, gc, gcl, M.HC{}, nd),
+          imp_yes(M.is_candidate(M.role_of(x2)), AOK(M.HC{}, gu, gc, gcl, M.HB{}, M.term_of(x2), M.log_of(x2)),
+            aok_nv(M.HC{}, gu, gc, gcl, M.HB{}, M.term_of(x2), M.log_of(x2), Unit{})),
+          h))
+
+def h8_cv_yes(+self: M.Host, nd: M.Node, gh: M.Ghost, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: H8(self, nd, gh, x1, x2, rest), +w7: FN(self, nd, gh, x1, x2, rest),
+  +hal: S.T(AL(gls(gh), ggs(gh))), +hgl: S.T(GL(ggs(gh), self, M.term_of(nd))))
+  -> H8Out(self, M.campaign_vote(self, M.set_term(nd, 1n+M.term_of(nd), True{}), gh, True{}), x1, x2, rest):
+  match nd gh:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}} M.Ghost{+gs, +ls, +cs, +tb}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      +gh0 = {M.Ghost{gs, ls, cs, tb} : M.Ghost}
+      +ndc = {M.Node{M.Disk{1n+t, M.Voted{1n+t, self}, l},
+               M.Mem{M.Candidate{}, None{}, f, c, None{}, M.Voting{1n+t, []}, pa, pb, pc}} : M.Node}
+      +n3c = place(self, ndc, x1, x2)
+      +w1 = f8_node(self, nd0, ndc, gh0, x1, x2, rest, w, suf_refl(l), Unit{},
+              and_i(Nat.is_le(M.head_epoch(l), 1n+t), all_own(gs, self, 1n+t, l),
+                le_up(M.head_epoch(l), t, nf_n1(self, nd0, x1, x2, gs, ls, f8_nf(self, nd0, gh0, x1, x2, rest, w))),
+                ao_of_gl(gs, self, t, 1n+t, l, hgl, lt_succ(t))))
+      +hoc = hoc_head(self, 1n+t, l, l, gs)
+      +g = {M.Grant{self, 1n+t, self, l, l} : M.Grant}
+      +ho = has_ownc(g <> gs, self, 1n+t, l)
+      and_i(MFS(M.vote_reqs(self, False{}, 1n+t, l), n3c, g <> gs, ls), F8B(n3c, g <> gs, ls, cs, tb, rest),
+        and_i(ho, ho && True{}, hoc, and_i(ho, True{}, hoc, Unit{})),
+        f8_addg(n3c, gs, ls, cs, tb, rest, self, 1n+t, self, l, l, w1, gok3_self(self, ndc, x1, x2),
+          nc3_vote(self, 1n+t, self, l, ndc, x1, x2,
+            imp_yes(M.Host.eq(self, self) && (Nat.is_eq(1n+t, 1n+t) && M.Host.eq(self, self)), leq(l, l), leq_refl(l))),
+          laok_new(ls, gs, self, t, l, hal, hgl),
+          and_i(ho, TC(tb, l), hoc, ni_tc(self, nd0, tb, ls, fb_ni(self, nd0, tb, ls, x1, x2, rest, w7)))))
+
+def h8_campaign_vote(+self: M.Host, +nd: M.Node, +gh: M.Ghost, ok_vote: Bool, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest), +w7: FN(self, nd, gh, x1, x2, rest),
+  +hal: S.T(AL(gls(gh), ggs(gh))), +hgl: S.T(GL(ggs(gh), self, M.term_of(nd))), hf: S.T(M.is_follower(M.role_of(nd))))
+  -> H8Out(self, M.campaign_vote(self, M.set_term(nd, 1n+M.term_of(nd), True{}), gh, ok_vote), x1, x2, rest):
+  match ok_vote:
+    case True{}:
+      h8_cv_yes(self, nd, gh, x1, x2, rest, w, w7, hal, hgl)
+    case False{}:
+      h8_term_fol(self, nd, gh, x1, x2, rest, w, hf)
+
+def h8_campaign_store(+self: M.Host, +nd: M.Node, +gh: M.Ghost, ok_term: Bool, ok_vote: Bool, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest), +w7: FN(self, nd, gh, x1, x2, rest),
+  +hal: S.T(AL(gls(gh), ggs(gh))), +hgl: S.T(GL(ggs(gh), self, M.term_of(nd))), hf: S.T(M.is_follower(M.role_of(nd))))
+  -> H8Out(self, M.campaign_store(self, nd, gh, ok_term, ok_vote), x1, x2, rest):
+  match ok_term:
+    case True{}:
+      h8_campaign_vote(self, nd, gh, ok_vote, x1, x2, rest, w, w7, hal, hgl, hf)
+    case False{}:
+      w
+
+def h8_campaign_run(+self: M.Host, +nd: M.Node, +gh: M.Ghost, ok_term: Bool, ok_vote: Bool, go: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest),
+  +w7: FN(self, nd, gh, x1, x2, rest), +hal: S.T(AL(gls(gh), ggs(gh))), +hgl: S.T(GL(ggs(gh), self, M.term_of(nd))),
+  hg: S.T(S.imp(go, M.is_follower(M.role_of(nd)))))
+  -> H8Out(self, M.campaign_run(self, nd, gh, ok_term, ok_vote, go), x1, x2, rest):
+  match go:
+    case True{}:
+      h8_campaign_store(self, nd, gh, ok_term, ok_vote, x1, x2, rest, w, w7, hal, hgl, hg)
+    case False{}:
+      w
+
+def h8_campaign_go(+self: M.Host, nd: M.Node, +gh: M.Ghost, ok_term: Bool, ok_vote: Bool, e: M.Elect,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest),
+  +w7: FN(self, nd, gh, x1, x2, rest), +hal: S.T(AL(gls(gh), ggs(gh))), +hgl: S.T(GL(ggs(gh), self, M.term_of(nd))))
+  -> H8Out(self, M.campaign_go(self, nd, gh, ok_term, ok_vote, e), x1, x2, rest):
+  match nd e:
+    case M.Node{M.Disk{+t0, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e0, +pa, +pb, +pc}} M.PreVoting{t, +g, +leads}:
+      +nd0 = {M.Node{M.Disk{t0, v, l}, M.Mem{r, ld, f, c, p, e0, pa, pb, pc}} : M.Node}
+      +mem = {M.Mem{r, ld, f, c, p, e0, pa, pb, pc} : M.Mem}
+      +go = (M.is_follower(r) && Bool.not(M.alive(mem))) && (Bool.not(leads) && Nat.is_ge(1n+g, 2n))
+      h8_campaign_run(self, M.set_elect(nd0, M.Idle{}), gh, ok_term, ok_vote, go, x1, x2, rest,
+        h8_set_elect(self, nd0, gh, M.Idle{}, x1, x2, rest, w),
+        f_set_elect(self, nd0, gh, M.Idle{}, x1, x2, rest, w7), hal, hgl,
+        imp_from(go, M.is_follower(r),
+          +y => and_l(M.is_follower(r), Bool.not(M.alive(mem)),
+            and_l(M.is_follower(r) && Bool.not(M.alive(mem)), Bool.not(leads) && Nat.is_ge(1n+g, 2n), y))))
+    case nd1 M.Idle{}:
+      w
+    case nd1 M.Voting{t, vs}:
+      w
+
+def h8_campaign(+self: M.Host, +nd: M.Node, +gh: M.Ghost, ok_term: Bool, ok_vote: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest),
+  +w7: FN(self, nd, gh, x1, x2, rest), +hal: S.T(AL(gls(gh), ggs(gh))), +hgl: S.T(GL(ggs(gh), self, M.term_of(nd))))
+  -> H8Out(self, M.on_campaign(self, nd, gh, ok_term, ok_vote), x1, x2, rest):
+  h8_campaign_go(self, nd, gh, ok_term, ok_vote, M.elect_of(nd), x1, x2, rest, w, w7, hal, hgl)
