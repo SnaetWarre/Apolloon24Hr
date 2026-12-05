@@ -1,11 +1,14 @@
 # Findings
 
-Bugs in the Rust cluster code that the Bend model turned up. Each one has a
-Bend file that the checker accepts, so anyone can re-run the proof.
+Bugs in the Rust cluster code that the Bend model turned up. Finding 1 has a
+Bend file that the checker accepts, so anyone can re-run the proof. Finding 2
+comes from reading the code and has no Bend file yet.
+
+Line numbers are for `main` at commit `a005233`.
 
 ## 1. A laptop that stopped leading can still add an entry to its log
 
-Status: open. Found on 2026-12-05 against commit `db2cb9b`.
+Status: open. Found on 2026-12-05.
 
 Proof: [bugs/maintenance_race.bend](bugs/maintenance_race.bend).
 
@@ -34,10 +37,12 @@ ends with a lap that the cluster had confirmed disappearing from every laptop.
 | `log::record` keeps the write at once (`keep = true`) | `native/src/cluster/log.rs:340` |
 | `log::seal` takes `seq = head + 1` and `epoch = term(db)` | `native/src/cluster/log.rs:247` to `:251` |
 
-The normal write path does not have this bug. `confirm` takes the raft lock and
-refuses when the laptop is no longer leader or the term changed
-(`native/src/cluster/raft_replication.rs:229` to `:236`). `confirm_kept` does
-the same (`:299` to `:306`).
+`confirm`, the normal write path, does not have this bug. It takes the raft
+lock and refuses when the laptop is no longer leader or the term changed
+(`native/src/cluster/raft_replication.rs:229` to `:236`), and it stores its
+own copy in a loop that checks the role again under the raft lock (`:245` to
+`:267`). `confirm_kept` makes the same first check (`:299` to `:306`) but
+stores its own copy later without it. That is finding 2.
 
 ### The trace
 
@@ -50,8 +55,9 @@ Three laptops: A, B and C. Each step is something the real code can do.
 3. A's `maintain()` starts. A still thinks it leads term 1, so `is_leader()` is
    true. Then the network comes back for a moment: B's heartbeat reaches A, and
    A becomes a follower of B in term 2. A's answer to B is lost. `maintain()`
-   goes on: A's own address changed, so `add_member()` writes an entry, and B
-   and C are reachable again, so `log_reachability()` writes one too. A's log
+   goes on: A's own address changed, so `add_member()` writes an entry. On a
+   follower, `log_reachability()` reads the leader's view, and in B's view C
+   is reachable again, so it writes one too. A's log
    is now: NewLeader term 1, then two entries of term 2 at seq 2 and 3.
 4. B stores its own NewLeader entry (term 2, seq 2) on C, then a lap (term 2,
    seq 3), and commits both. The lap is now confirmed to the operator.
@@ -161,3 +167,92 @@ the laptop to lead at the moment it writes, and the trace stops at
 `a_leads_term_3`. In general, laws 7 and 8 (Phase 3 of `PROOF.bend`) are proven
 for a model in which only the leader of the current term adds entries. Those
 proofs cover the fixed code once every write above goes through such a check.
+
+## 2. A Timing press can count as stored on a laptop that already voted for another
+
+Status: open. Found on 2026-12-05 in a code review of the proof branch. Read
+from the code; no Bend file yet.
+
+### What goes wrong
+
+`confirm_kept` stores a Timing press. Under the raft lock it checks that the
+laptop leads the press's term, sends the press to the laptops that hold
+everything before it, and lets go of the raft lock. A separate thread then
+takes the db lock and stores the laptop's own copy with `log::apply_own`,
+which only checks that the seq follows the head. Nothing checks the role or
+the term again. The thread reports its copy as stored, and `confirm_kept`
+counts it toward the majority.
+
+If the laptop steps down and votes for another laptop before that thread gets
+the db lock, it voted while its log still ended before the press. That
+laptop can win without the press, while `confirm_kept` counted this laptop as
+one of the majority that holds it.
+
+The window is the time the own-copy thread waits for the db lock, which is
+usually short. Nothing in the code closes it.
+
+### Where in the code
+
+| What | Where |
+|---|---|
+| The role and term check, under the raft lock | `native/src/cluster/raft_replication.rs:304` |
+| The press goes to the laptops that hold everything before it | `:312` to `:328` |
+| The raft lock is released | `:331` |
+| The own-copy thread takes the db lock and stores, with no role or term check | `:337` to `:344` |
+| `apply_own` checks only that the seq follows the head | `native/src/cluster/log.rs:350`, `:384` to `:390` |
+| The own answer counts toward the majority, and the press is confirmed | `raft_replication.rs:360`, `:373`, `:379` |
+| `handle_vote` reads the head, then writes the term and the vote, each under its own short db lock | `native/src/cluster/raft.rs:494`, `:507`, `:513` |
+
+### The trace
+
+Three laptops: A, B and C.
+
+1. A leads term 1. Its log ends at seq s-1, and B and C hold everything up to
+   s-1. The network has been down and is just coming back.
+2. A Timing press reaches `confirm_kept` on A. The check passes. A sends the
+   press (term 1, seq s) to C and lets go of the raft lock. A's own-copy
+   thread waits for the db lock.
+3. A has heard from no other laptop for an election timeout, so its tick
+   makes it a follower in term 1 with no leader.
+4. B asks for a pre-vote and then a vote in term 2. A's log still ends at seq
+   s-1, the same as B's, so A grants both and stores its vote for B.
+5. C stores the press and answers yes. A's own-copy thread gets the db lock
+   and stores the press at seq s with term 1, then answers yes too.
+   `confirm_kept` counts A and C, a majority, and the press is confirmed.
+6. B wins term 2 with its own vote and A's. Its first entry (NewLeader, term
+   2) goes at seq s. When B sends it to A and C, both logs differ from B's at
+   seq s, so B marks them for a full copy of its data. The copy does not
+   contain the press.
+
+### What the model says about it
+
+In `model.bend` the leader stores its write in `on_confirm_ok`, which needs the
+laptop to lead at that moment. The model is stricter than the Rust here, so
+the proof does not cover this path. Law 8 is about entries that
+`advance_commit` commits. In step 5, `advance_commit` on A commits nothing,
+because A's term on disk is already 2 and the press has term 1. The press
+counts as confirmed only through `confirm_kept`'s own count of holders, and
+the model does not record those answers.
+
+A Bend demo needs two additions: a store of the own copy that skips the role
+check, and a record of each press that `confirm_kept` reports as confirmed,
+with law 8 also stated over those records.
+
+### Suggested fix
+
+The own copy has to be stored only while the laptop still leads the press's
+term, and no vote may fall between that check and the store. Two ways:
+
+1. The own-copy thread takes the raft lock, checks the role and the term,
+   then takes the db lock and stores. This keeps the lock order (raft, then
+   db), but a slow disk then holds the raft lock, which `confirm_kept` was
+   written to avoid.
+2. Under the db lock, store only if the term on disk is still the press's
+   term. Also make `handle_vote` read the head and write the term and the vote
+   under one db lock. A vote for another laptop always writes a higher term
+   first, so either the press is stored first and the vote is refused, or the
+   term changes first and the press is not stored here.
+
+`confirm` stores its own copy in its loop under the raft lock after checking
+the role again (`raft_replication.rs:245` to `:267`), so it does not need this
+change.

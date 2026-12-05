@@ -44,11 +44,13 @@ def drop_h(+h: M.Host, xs: List<&2, M.Host>) -> List<&2, M.Host>:
     case +x <> +r:
       Bool.pick(List<&2, M.Host>, M.Host.eq(x, h), drop_h(h, r), x <> drop_h(h, r))
 
-# log::record: the new entry gets the term on disk and seq head + 1
+# log::record: the new entry gets the term on disk and seq head + 1.
+# Its request is None, so it carries no request id; NewLeader is the model's
+# only entry kind without one.
 def maint_write(+s: M.St, +n: M.Host) -> M.St:
   +nd = M.get(s, n)
   +gh = M.gh_of(s)
-  +e = {M.Entry{M.term_of(nd), M.fresh_id(gh), M.Write{0n}} : M.Entry}
+  +e = {M.Entry{M.term_of(nd), M.fresh_id(gh), M.NewLeader{}} : M.Entry}
   M.run(s, n, M.Out{M.set_log(nd, e <> M.log_of(nd)), [], M.add_entry(gh, e <> M.log_of(nd))}, M.net_of(s))
 
 def write_if(+s: M.St, +n: M.Host, go: Bool) -> M.St:

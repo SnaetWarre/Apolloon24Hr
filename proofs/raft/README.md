@@ -68,7 +68,7 @@ Each prints `ALL PROOFS CHECK`. Any other output means a proof failed.
 | `PROOF.bend` | One line per law, naming the lemma that proves it. |
 | `lemmas.bend` | The proofs. About 11,000 lines; nobody needs to read them to trust the result, since the checker does. |
 | `bugs/` | Copies of the model with old bugs put back, and the traces that break laws in them. See below. |
-| `FINDINGS.md` | A bug in today's Rust that the model turned up (the maintenance race). |
+| `FINDINGS.md` | Bugs in today's Rust: the maintenance race, proven in Bend, and the own copy in `confirm_kept`, read from the code. |
 
 ## How the model works
 
@@ -129,6 +129,10 @@ Left out of the model, so the proof says nothing about them:
   current term. `FINDINGS.md` shows this breaks laws 7 and 8. The proof
   covers the code once every log write goes through a check like the one in
   `confirm`.
+- The own copy that `confirm_kept` stores in a separate thread after letting
+  go of the raft lock. The model stores it in `on_confirm_ok` only while the
+  laptop leads. The Rust does not check again, and finding 2 in
+  `FINDINGS.md` shows how a press confirmed this way can be lost.
 - What a write does to the database. An entry is its term, its id and its
   request id, nothing more.
 
@@ -138,8 +142,12 @@ Assumed, without proof:
   releases the raft lock in the middle of a handler, the model splits the
   handler into separate events (for example `run_election` is three
   events). A place where the Rust releases the lock and the model does not
-  split would be a gap. The maintenance race in `FINDINGS.md` is one such
-  place, and it is a real bug.
+  split would be a gap. The two findings in `FINDINGS.md` are such places,
+  and both are real bugs.
+- Law 8 is about entries that `advance_commit` commits. `confirm` and
+  `confirm_kept` tell the operator a write is confirmed from their own count
+  of the laptops that hold it. The model does not record those answers, so
+  no law speaks about them directly.
 - A disk write either happens in full or not at all, and a failed write
   leaves the disk as it was.
 - `forwarded_writes` keeps a request id for 10 minutes (`FORWARDED_KEEP_MS`
@@ -264,8 +272,8 @@ ALL PROOFS CHECK
 ```
 
 The same trace on the real model runs the same way up to the end (C still
-wins term 4 without the lap), but A never counts the lap as committed, so
-nothing confirmed is lost. The checker refuses `a_committed_the_lap`:
+wins term 4 without the lap), but A never counts the lap as committed, so no
+committed entry is lost. The checker refuses `a_committed_the_lap`:
 
 ```
 SOME PROOFS FAIL
@@ -275,10 +283,12 @@ Error:
 Location: a_committed_the_lap
 ```
 
-### The maintenance race
+### Bugs in today's code
 
 `bugs/maintenance_race.bend` is different: it is not an old bug but one in
-today's code. `FINDINGS.md` describes it, with the trace and the fix.
+today's code. It is finding 1 in `FINDINGS.md`, with the trace and the fix.
+Finding 2, the own copy in `confirm_kept`, comes from reading the code and
+has no Bend file yet.
 
 ## A note on `--verdict` and long traces
 
