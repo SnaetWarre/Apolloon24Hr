@@ -2,13 +2,15 @@
 
 Bugs in the Rust cluster code that the Bend model turned up. Finding 1 has a
 Bend file that the checker accepts, so anyone can re-run the proof. Finding 2
-comes from reading the code and has no Bend file yet.
+comes from reading the code and has no Bend file yet. Both are fixed; each
+ends with how.
 
-Line numbers are for `main` at commit `a005233`.
+Line numbers in the "Where in the code" tables are for `main` at commit
+`a005233`, before the fixes.
 
 ## 1. A laptop that stopped leading can still add an entry to its log
 
-Status: open. Found on 2026-12-05.
+Status: fixed. Found on 2026-12-05.
 
 Proof: [bugs/maintenance_race.bend](bugs/maintenance_race.bend).
 
@@ -168,9 +170,34 @@ the laptop to lead at the moment it writes, and the trace stops at
 for a model in which only the leader of the current term adds entries. Those
 proofs cover the fixed code once every write above goes through such a check.
 
+### The fix
+
+Each write above now gets the database through `lead_db`
+(`native/src/cluster/raft.rs`). It takes the raft lock, checks that the laptop
+leads, and only then takes the db lock. The caller keeps both until the write
+is done. A heartbeat from a new leader needs the raft lock, so it cannot make
+the laptop a follower between the check and the write, and the entry gets the
+term the laptop leads. A laptop that does not lead gets nothing and writes
+nothing.
+
+- `add_member`, which covers `refresh_addresses`, `welcome_back` and the join
+  route.
+- `log_reachability`.
+- `merge_split`.
+- The oversize write in `commit_local`. It lets go of the database, takes it
+  again through `lead_db`, and stores the write only while the laptop leads.
+  Otherwise `write` tries again and finds the new leader.
+
+This is suggested fix 2. It matches the fixed model above, in which
+`MaintWrite` needs the laptop to lead at the moment it writes.
+
+The test `a_laptop_that_does_not_lead_adds_nothing_to_its_log` in
+`native/src/cluster/tests/safety.rs` calls `add_member` on a follower. Before
+the fix it added an entry; now it fails and the log stays as it was.
+
 ## 2. A Timing press can count as stored on a laptop that already voted for another
 
-Status: open. Found on 2026-12-05 in a code review of the proof branch. Read
+Status: fixed. Found on 2026-12-05 in a code review of the proof branch. Read
 from the code; no Bend file yet.
 
 ### What goes wrong
@@ -227,8 +254,8 @@ Three laptops: A, B and C.
 ### What the model says about it
 
 In `model.bend` the leader stores its write in `on_confirm_ok`, which needs the
-laptop to lead at that moment. The model is stricter than the Rust here, so
-the proof does not cover this path. Law 8 is about entries that
+laptop to lead at that moment. Before the fix the model was stricter than the
+Rust here, so the proof did not cover this path. Law 8 is about entries that
 `advance_commit` commits. In step 5, `advance_commit` on A commits nothing,
 because A's term on disk is already 2 and the press has term 1. The press
 counts as confirmed only through `confirm_kept`'s own count of holders, and
@@ -256,3 +283,24 @@ term, and no vote may fall between that check and the store. Two ways:
 `confirm` stores its own copy in its loop under the raft lock after checking
 the role again (`raft_replication.rs:245` to `:267`), so it does not need this
 change.
+
+### The fix
+
+The own-copy thread now takes the raft lock first, checks that the laptop
+still leads with this press pending, then takes the db lock and stores. It
+keeps the raft lock until the store is done. `handle_vote` holds the raft lock
+for its whole run, so a vote can no longer come between the check and the
+store. A laptop that stopped leading does not store the press and answers that
+it does not hold it, so `confirm_kept` cannot count it. The press is then
+confirmed by the other two or not at all. If not, `write` tries again, and a
+Timing laptop that is cut off goes on alone as before.
+
+This is suggested fix 1. It matches the model, where `on_confirm_ok` stores the
+write only while the laptop leads and the write is pending.
+
+While the own copy is stored, the raft lock is now held as well as the db lock.
+Most raft work already needed the db lock, so a slow disk held it up before
+too. The other laptops' answers still reach `confirm_kept` without any lock,
+so a slow disk on the Timing laptop still does not hold up its press
+(`a_slow_disk_on_the_timing_laptop_does_not_hold_up_its_press` in
+`native/src/cluster/tests/timing.rs`).

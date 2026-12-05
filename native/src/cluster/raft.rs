@@ -182,6 +182,21 @@ impl Node {
     pub fn leader_alive(&self) -> bool {
         self.raft.lock().unwrap().alive()
     }
+    /// The database for a log write of this laptop's own, only while it leads. The raft lock
+    /// stays held until both guards drop, so neither a newer term nor a vote for another laptop
+    /// can come between the check and the write (lock order: raft, then db).
+    pub(super) fn lead_db(
+        &self,
+    ) -> Option<(
+        std::sync::MutexGuard<'_, State>,
+        std::sync::MutexGuard<'_, crate::db::Db>,
+    )> {
+        let st = self.raft.lock().unwrap();
+        if st.role != Role::Leader {
+            return None;
+        }
+        Some((st, self.db.lock().unwrap()))
+    }
     pub fn last_contact(&self) -> Option<Instant> {
         self.raft.lock().unwrap().last_contact
     }

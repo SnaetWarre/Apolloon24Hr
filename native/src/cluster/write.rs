@@ -189,8 +189,19 @@ impl Node {
                 .run_write(&mut db, method, input, origin, request, false)
                 .map_err(Failure::refused)?;
             // A write too large for one message reaches a follower only inside a full copy of
-            // the leader's data, so the leader has to store it first.
+            // the leader's data, so the leader has to store it first, and only while it leads.
             if prepared.as_ref().is_some_and(|p| !p.fits_one_message()) {
+                drop(db);
+                let Some((_leading, led)) = self.lead_db() else {
+                    return Err(Failure {
+                        message: self.no_leader_message().into(),
+                        retry: true,
+                    });
+                };
+                db = led;
+                if let Some(result) = log::forwarded_result(&db, request) {
+                    break (result, None, log::head(&db).seq);
+                }
                 (result, prepared) = self
                     .run_write(&mut db, method, input, origin, request, true)
                     .map_err(Failure::refused)?;

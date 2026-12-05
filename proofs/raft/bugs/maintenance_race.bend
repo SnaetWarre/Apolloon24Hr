@@ -1,5 +1,7 @@
 # A race in maintenance.rs: a laptop that checked is_leader() and then lost
 # the leadership still writes a log entry, in the new leader's term.
+# This file models the code before the fix (FINDINGS.md, finding 1); the
+# fixed code checks the role under the raft lock as it writes (lead_db).
 #
 # The model in ../model.bend leaves maintenance writes out. This file adds
 # them, exactly as maintain() does them:
