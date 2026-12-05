@@ -993,6 +993,32 @@ fn wrapped_manifest_excel_remake_preserves_original_id_and_mailing_history() {
 }
 
 #[test]
+fn wrapped_mail_malformed_address_does_not_abort_batch() {
+    let mail = FakeGmail::start(usize::MAX);
+    let folder = folder_with_cards(vec![
+        card("1", "bad..addr@example.be", false),
+        card("2", "goed@example.be", false),
+    ]);
+    let result = send_wrapped_mails(
+        &mail_input(&folder, "app-wachtwoord", false),
+        &mail.smtp,
+        Duration::ZERO,
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(result.sent, 1);
+    assert_eq!(result.failed.len(), 1);
+    assert!(result.stopped.is_none());
+    let received = mail.received();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].to, vec!["goed@example.be"]);
+    let manifest = read_manifest(&folder).unwrap();
+    assert!(manifest.cards[0].error.is_some());
+    assert!(manifest.cards[1].sent_at.is_some());
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
 fn wrapped_manifest_excel_remake_matches_leading_zeroes() {
     let mut original = card("original", "een@example.be", false);
     original.runner_number = Some("0012".into());

@@ -111,6 +111,11 @@ where
         stopped: None,
     };
 
+    let _from: lettre::message::Mailbox = input
+        .from
+        .parse()
+        .map_err(|e| format!("Ongeldig afzenderadres: {e}"))?;
+
     for (index, runner_id) in queue_ids.iter().enumerate() {
         if index > 0 && !delay.is_zero() {
             thread::sleep(delay);
@@ -127,7 +132,27 @@ where
             card_snapshot.card.email.clone()
         };
 
-        let email = build_message(input, &card_snapshot, &to)?;
+        let email = match build_message(input, &card_snapshot, &to) {
+            Ok(email) => email,
+            Err(reason) => {
+                result.failed.push(FailedMail {
+                    name: card_snapshot.card.name.clone(),
+                    error: reason.clone(),
+                });
+                if !input.test_only {
+                    manifest.cards[card_pos].error = Some(reason.clone());
+                    write_manifest(&input.folder, &manifest)?;
+                }
+                on_progress(WrappedMailProgress {
+                    done: index + 1,
+                    total,
+                    card: manifest.cards[card_pos].clone(),
+                    to,
+                    error: Some(reason),
+                });
+                continue;
+            }
+        };
         match transport.send(&email) {
             Ok(_) => {
                 result.sent += 1;
