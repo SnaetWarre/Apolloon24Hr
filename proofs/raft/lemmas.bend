@@ -9857,3 +9857,208 @@ def h8_endvote_go(+self: M.Host, nd: M.Node, +gh: M.Ghost, +ok: Bool, e: M.Elect
       w
     case nd1 M.PreVoting{t, g, leads}:
       w
+
+# Votes (handle_vote): a stored vote joins the history. The candidate's own
+# vote in that term named the same log (the request's fact), so the new vote
+# agrees with every own-vote fact.
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+def aok_own(+gs: List<&2, M.Grant>, +gv: M.Host, +gu: Nat, +gc: M.Host, +gcl: List<&2, M.Entry>, +h: M.Host, +t: Nat,
+  +l: List<&2, M.Entry>, +hoc: S.T(has_ownc(gs, gc, gu, gcl)), +hao: S.T(all_own(gs, h, t, l)))
+  -> S.T(AOK(gv, gu, gc, gcl, h, t, l)):
+  imp_from(M.Host.eq(gv, h) && (Nat.is_eq(gu, t) && M.Host.eq(gc, h)), leq(gcl, l),
+    +a => +a2 = and_r(M.Host.eq(gv, h), Nat.is_eq(gu, t) && M.Host.eq(gc, h), a)
+      +eu = eq_sound(gu, t, and_l(Nat.is_eq(gu, t), M.Host.eq(gc, h), a2))
+      +ec = heq_sound(gc, h, and_r(Nat.is_eq(gu, t), M.Host.eq(gc, h), a2))
+      +h2 = tr(Nat, k => S.T(has_ownc(gs, h, k, gcl)), gu, t, eu, tr(M.Host, k => S.T(has_ownc(gs, k, gu, gcl)), gc, h, ec, hoc))
+      tr(List<&2, M.Entry>, k => S.T(leq(gcl, k)), gcl, l, own_eq(gs, h, t, gcl, l, h2, hao), leq_refl(gcl)))
+
+def laok_own(ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>, +tb: List<&2, List<&2, M.Entry>>, +gv: M.Host, +gu: Nat,
+  +gc: M.Host, +gcl: List<&2, M.Entry>, +w: S.T(LFS(ls, gs, tb)), +hoc: S.T(has_ownc(gs, gc, gu, gcl)))
+  -> S.T(LAOK(ls, gv, gu, gc, gcl)):
+  match ls:
+    case Nil{}:
+      Unit{}
+    case M.LeaderRec{+c, +u, +lw} <> +r:
+      +a = hl_ok(lw, u)
+      +o = all_own(gs, c, u, lw)
+      +x = and_l(a && (TC(tb, lw) && o), LFS(r, gs, tb), w)
+      and_i(AOK(gv, gu, gc, gcl, c, u, lw), LAOK(r, gv, gu, gc, gcl),
+        aok_own(gs, gv, gu, gc, gcl, c, u, lw, hoc, and_r(TC(tb, lw), o, and_r(a, TC(tb, lw) && o, x))),
+        laok_own(r, gs, tb, gv, gu, gc, gcl, and_r(a && (TC(tb, lw) && o), LFS(r, gs, tb), w), hoc))
+
+def h8_vote_store(+self: M.Host, nd: M.Node, gh: M.Ghost, +from: M.Host, +asked: Nat,
+  +clog: List<&2, M.Entry>, stored: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: H8(self, nd, gh, x1, x2, rest), +w7: FN(self, nd, gh, x1, x2, rest),
+  +hoc: S.T(has_ownc(ggs(gh), from, asked, clog)))
+  -> H8Out(self, M.vote_store(self, nd, gh, from, asked, clog, stored), x1, x2, rest):
+  match nd gh stored:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}} M.Ghost{+gs, +ls, +cs, +tb} True{}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      +gh0 = {M.Ghost{gs, ls, cs, tb} : M.Ghost}
+      +ndv = {M.Node{M.Disk{t, M.Voted{asked, from}, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      +nf = f8_nf(self, nd0, gh0, x1, x2, rest, w)
+      +g = {M.Grant{self, asked, from, l, clog} : M.Grant}
+      f8_addg(place(self, ndv, x1, x2), gs, ls, cs, tb, rest, self, asked, from, l, clog,
+        f8_node(self, nd0, ndv, gh0, x1, x2, rest, w, suf_refl(l), grl_refl(nd0, ls), nf),
+        gok3_self(self, ndv, x1, x2),
+        nc3_vote(self, asked, from, clog, ndv, x1, x2,
+          imp_from(M.is_candidate(r), AOK(self, asked, from, clog, self, t, l),
+            +y => aok_own(gs, self, asked, from, clog, self, t, l, hoc,
+              imp_e(M.is_candidate(r), all_own(gs, self, t, l), nf_cand(self, nd0, x1, x2, gs, ls, nf), y)))),
+        laok_own(ls, gs, tb, self, asked, from, clog, f8b_lfs(place(self, nd0, x1, x2), gs, ls, cs, tb, rest, w), hoc),
+        and_i(has_ownc(g <> gs, from, asked, clog), TC(tb, l), hoc_add(g, gs, from, asked, clog, hoc),
+          ni_tc(self, nd0, tb, ls, fb_ni(self, nd0, tb, ls, x1, x2, rest, w7))))
+    case nd1 gh1 False{}:
+      w
+
+def h8_vote_check(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +asked: Nat, +clog: List<&2, M.Entry>,
+  +ok2: Bool, can: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest),
+  +w7: FN(self, nd, gh, x1, x2, rest), +hoc: S.T(has_ownc(ggs(gh), from, asked, clog)))
+  -> H8Out(self, M.vote_check(self, nd, gh, from, asked, clog, ok2, can), x1, x2, rest):
+  match can:
+    case True{}:
+      h8_vote_store(self, nd, gh, from, asked, clog, ok2 && Nat.is_eq(M.term_of(nd), asked), x1, x2, rest, w, w7, hoc)
+    case False{}:
+      w
+
+def h8_vote_stale(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +asked: Nat, +clog: List<&2, M.Entry>,
+  +ok1: Bool, +ok2: Bool, +utd: Bool, stale: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: H8(self, nd, gh, x1, x2, rest), +w7: FN(self, nd, gh, x1, x2, rest),
+  +hoc: S.T(has_ownc(ggs(gh), from, asked, clog)))
+  -> H8Out(self, M.vote_stale(self, nd, gh, from, asked, clog, ok1, ok2, utd, stale), x1, x2, rest):
+  match stale:
+    case True{}:
+      w
+    case False{}:
+      +up = Nat.is_gt(asked, M.term_of(nd))
+      +nd1 = Bool.pick(M.Node, up, M.become_follower(nd, asked, None{}, ok1), nd)
+      h8_vote_check(self, nd1, gh, from, asked, clog, ok2,
+        utd && M.vote_free(M.voted_for(M.vote_of(nd1), asked), from), x1, x2, rest,
+        pick_case(M.Node, z => H8(self, z, gh, x1, x2, rest), up, M.become_follower(nd, asked, None{}, ok1), nd,
+          +hc => h8_bf(self, nd, gh, asked, None{}, ok1, x1, x2, rest, w, gt_le(asked, M.term_of(nd), hc)),
+          +hn => w),
+        pick_case(M.Node, z => FN(self, z, gh, x1, x2, rest), up, M.become_follower(nd, asked, None{}, ok1), nd,
+          +hc => f_bf(self, nd, gh, asked, None{}, ok1, x1, x2, rest, w7),
+          +hn => w7),
+        hoc)
+
+def h8_vote_pre(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, pre: Bool, +asked: Nat,
+  +clog: List<&2, M.Entry>, +ok1: Bool, +ok2: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: H8(self, nd, gh, x1, x2, rest), +w7: FN(self, nd, gh, x1, x2, rest),
+  +hm: S.T(S.imp(Bool.not(pre), has_ownc(ggs(gh), from, asked, clog))))
+  -> H8Out(self, M.vote_pre(self, nd, gh, from, pre, asked, clog, ok1, ok2), x1, x2, rest):
+  match pre:
+    case True{}:
+      w
+    case False{}:
+      h8_vote_stale(self, nd, gh, from, asked, clog, ok1, ok2,
+        M.up_to_date(M.head_epoch(clog), M.len(clog), M.log_of(nd)), Nat.is_lt(asked, M.term_of(nd)),
+        x1, x2, rest, w, w7, hm)
+
+def h8_vote_alive(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +pre: Bool, +asked: Nat,
+  +clog: List<&2, M.Entry>, +ok1: Bool, +ok2: Bool, live: Bool, ld: Maybe<&2, M.Host>,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest),
+  +w7: FN(self, nd, gh, x1, x2, rest), +hm: S.T(S.imp(Bool.not(pre), has_ownc(ggs(gh), from, asked, clog))))
+  -> H8Out(self, M.vote_alive(self, nd, gh, from, pre, asked, clog, ok1, ok2, live, ld), x1, x2, rest):
+  match live ld:
+    case True{} Some{l}:
+      w
+    case True{} None{}:
+      h8_vote_pre(self, nd, gh, from, pre, asked, clog, ok1, ok2, x1, x2, rest, w, w7, hm)
+    case False{} ld0:
+      h8_vote_pre(self, nd, gh, from, pre, asked, clog, ok1, ok2, x1, x2, rest, w, w7, hm)
+
+def h8_vote(+self: M.Host, nd: M.Node, +gh: M.Ghost, +from: M.Host, +pre: Bool, +asked: Nat,
+  +clog: List<&2, M.Entry>, +ok1: Bool, +ok2: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: H8(self, nd, gh, x1, x2, rest), +w7: FN(self, nd, gh, x1, x2, rest),
+  +hm: S.T(S.imp(Bool.not(pre), has_ownc(ggs(gh), from, asked, clog))))
+  -> H8Out(self, M.handle_vote(self, nd, gh, from, pre, asked, clog, ok1, ok2), x1, x2, rest):
+  match nd:
+    case M.Node{+d, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}}:
+      h8_vote_alive(self, M.Node{d, M.Mem{r, ld, f, c, p, e, pa, pb, pc}}, gh, from, pre, asked, clog, ok1, ok2,
+        M.alive(M.Mem{r, ld, f, c, p, e, pa, pb, pc}), ld, x1, x2, rest, w, w7, hm)
+
+# answers to (pre-)votes: a higher term makes a follower, else only the
+# election state changes
+def h8_prerep_count(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +rterm: Nat, +granted: Bool, +ok1: Bool,
+  +t: Nat, +g: Nat, +leads: Bool, higher: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: H8(self, nd, gh, x1, x2, rest), +hh: S.T(S.imp(higher, Nat.is_le(M.term_of(nd), rterm))))
+  -> H8Out(self, M.prerep_count(nd, gh, rterm, granted, ok1, t, g, leads, higher), x1, x2, rest):
+  match higher:
+    case True{}:
+      h8_bf(self, nd, gh, rterm, None{}, ok1, x1, x2, rest, w, hh)
+    case False{}:
+      h8_set_elect(self, nd, gh, M.PreVoting{t, Bool.pick(Nat, granted, 1n+g, g), leads}, x1, x2, rest, w)
+
+def h8_prerep_leads(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +rterm: Nat, +granted: Bool, +ok1: Bool,
+  +t: Nat, +g: Nat, +leads: Bool, someone: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: H8(self, nd, gh, x1, x2, rest), +hs: S.T(S.imp(someone, Nat.is_le(M.term_of(nd), rterm))))
+  -> H8Out(self, M.prerep_leads(nd, gh, rterm, granted, ok1, t, g, leads, someone), x1, x2, rest):
+  match someone:
+    case True{}:
+      h8_set_elect(self, M.become_follower(nd, rterm, None{}, ok1), gh, M.PreVoting{t, g, True{}}, x1, x2, rest,
+        h8_bf(self, nd, gh, rterm, None{}, ok1, x1, x2, rest, w, hs))
+    case False{}:
+      h8_prerep_count(self, nd, gh, rterm, granted, ok1, t, g, leads, Nat.is_gt(rterm, M.term_of(nd)), x1, x2, rest, w,
+        imp_from(Nat.is_gt(rterm, M.term_of(nd)), Nat.is_le(M.term_of(nd), rterm), +y => gt_le(rterm, M.term_of(nd), y)))
+
+def h8_prerep_mine(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +rterm: Nat, +granted: Bool,
+  +ldr: Maybe<&2, M.Host>, +ok1: Bool, +t: Nat, +g: Nat, +leads: Bool, mine: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest))
+  -> H8Out(self, M.prerep_mine(self, nd, gh, rterm, granted, ldr, ok1, t, g, leads, mine), x1, x2, rest):
+  match mine:
+    case True{}:
+      +so = M.leads_other(self, ldr) && Nat.is_ge(rterm, M.term_of(nd))
+      h8_prerep_leads(self, nd, gh, rterm, granted, ok1, t, g, leads, so, x1, x2, rest, w,
+        imp_from(so, Nat.is_le(M.term_of(nd), rterm),
+          +y => ge_le(rterm, M.term_of(nd), and_r(M.leads_other(self, ldr), Nat.is_ge(rterm, M.term_of(nd)), y))))
+    case False{}:
+      w
+
+def h8_voterep_count(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +rterm: Nat, +granted: Bool,
+  +ok1: Bool, +t: Nat, +vs: List<&2, M.Host>, higher: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: H8(self, nd, gh, x1, x2, rest), +hh: S.T(S.imp(higher, Nat.is_le(M.term_of(nd), rterm))))
+  -> H8Out(self, M.voterep_count(nd, gh, from, rterm, granted, ok1, t, vs, higher), x1, x2, rest):
+  match higher:
+    case True{}:
+      h8_bf(self, nd, gh, rterm, None{}, ok1, x1, x2, rest, w, hh)
+    case False{}:
+      h8_set_elect(self, nd, gh, M.Voting{t, Bool.pick(List<&2, M.Host>, granted, from <> vs, vs)}, x1, x2, rest, w)
+
+def h8_voterep_leads(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +rterm: Nat, +granted: Bool,
+  +ok1: Bool, +t: Nat, +vs: List<&2, M.Host>, someone: Bool, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: H8(self, nd, gh, x1, x2, rest), +hs: S.T(S.imp(someone, Nat.is_le(M.term_of(nd), rterm))))
+  -> H8Out(self, M.voterep_leads(nd, gh, from, rterm, granted, ok1, t, vs, someone), x1, x2, rest):
+  match someone:
+    case True{}:
+      h8_bf(self, nd, gh, rterm, None{}, ok1, x1, x2, rest, w, hs)
+    case False{}:
+      h8_voterep_count(self, nd, gh, from, rterm, granted, ok1, t, vs, Nat.is_gt(rterm, M.term_of(nd)), x1, x2, rest, w,
+        imp_from(Nat.is_gt(rterm, M.term_of(nd)), Nat.is_le(M.term_of(nd), rterm), +y => gt_le(rterm, M.term_of(nd), y)))
+
+def h8_voterep_mine(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +rterm: Nat, +granted: Bool,
+  +ldr: Maybe<&2, M.Host>, +ok1: Bool, +t: Nat, +vs: List<&2, M.Host>, mine: Bool,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest))
+  -> H8Out(self, M.voterep_mine(self, nd, gh, from, rterm, granted, ldr, ok1, t, vs, mine), x1, x2, rest):
+  match mine:
+    case True{}:
+      +so = M.leads_other(self, ldr) && Nat.is_ge(rterm, M.term_of(nd))
+      h8_voterep_leads(self, nd, gh, from, rterm, granted, ok1, t, vs, so, x1, x2, rest, w,
+        imp_from(so, Nat.is_le(M.term_of(nd), rterm),
+          +y => ge_le(rterm, M.term_of(nd), and_r(M.leads_other(self, ldr), Nat.is_ge(rterm, M.term_of(nd)), y))))
+    case False{}:
+      w
+
+def h8_vote_rep_go(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +from: M.Host, +pre: Bool, +asked: Nat,
+  +rterm: Nat, +granted: Bool, +ldr: Maybe<&2, M.Host>, +ok1: Bool, e: M.Elect,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest))
+  -> H8Out(self, M.on_vote_rep_go(self, nd, gh, from, pre, asked, rterm, granted, ldr, ok1, e), x1, x2, rest):
+  match e:
+    case M.Idle{}:
+      w
+    case M.PreVoting{+t, +g, +leads}:
+      h8_prerep_mine(self, nd, gh, rterm, granted, ldr, ok1, t, g, leads, pre && Nat.is_eq(asked, t), x1, x2, rest, w)
+    case M.Voting{+t, +vs}:
+      h8_voterep_mine(self, nd, gh, from, rterm, granted, ldr, ok1, t, vs,
+        Bool.not(pre) && Nat.is_eq(asked, t), x1, x2, rest, w)
