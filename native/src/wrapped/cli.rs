@@ -113,8 +113,7 @@ fn make_cards(options: &BTreeMap<String, String>) -> Result<()> {
         return Err(format!("Bestand niet gevonden: {}", source_db.display()));
     }
 
-    let temp_dir = env::temp_dir().join(format!("apolloon-wrapped-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
+    let temp_dir = create_private_temp_dir("apolloon-wrapped")?;
     let result = make_cards_in(&source_db, &temp_dir, options);
     let _ = fs::remove_dir_all(&temp_dir);
     result
@@ -331,8 +330,7 @@ fn remake_from_export(options: &BTreeMap<String, String>) -> Result<()> {
     let runner = find_export_runner(&race.runners, runner_query)?.clone();
     print_export_race(&xlsx, &race, &runner)?;
 
-    let temp_dir = env::temp_dir().join(format!("apolloon-wrapped-export-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
+    let temp_dir = create_private_temp_dir("apolloon-wrapped-export")?;
     let db_path = temp_dir.join("app.db");
     let result = (|| {
         write_export_database(&db_path, &race)?;
@@ -685,6 +683,23 @@ fn grouped_number(number: usize) -> String {
         result.push(digit);
     }
     result
+}
+
+fn create_private_temp_dir(prefix: &str) -> Result<PathBuf> {
+    let dir = env::temp_dir().join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&dir)
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    }
+    Ok(dir)
 }
 
 fn ask(question: &str, hidden: bool) -> Result<String> {
