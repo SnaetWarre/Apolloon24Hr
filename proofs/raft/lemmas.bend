@@ -8505,3 +8505,493 @@ def laok_new(ls: List<&2, M.LeaderRec>, +gs: List<&2, M.Grant>, +self: M.Host, +
                     sym(M.Host, self, c, heq_sound(self, c, and_l(M.Host.eq(self, c), Nat.is_eq(1n+t0, u) && M.Host.eq(self, c), a))),
                     own)))))),
         laok_new(r, gs, self, t0, l, and_r(HG(gs, c, u), AL(r, gs), hal), hgl))
+
+# Law 8, handler by handler
+# -------------------------
+# Each lemma follows one stage of a handler and carries H8 through it, like
+# the law 7 lemmas. Most stages change only self's node, keeping its log or
+# growing it (f8_node).
+
+def get3_self(+self: M.Host, -nd: M.Node, -y1: M.Node, -y2: M.Node)
+  -> {get3(place(self, nd, y1, y2), self) == nd : M.Node}:
+  match self:
+    case M.HA{}:
+      {==}
+    case M.HB{}:
+      {==}
+    case M.HC{}:
+      {==}
+
+def get3_o1(+self: M.Host, -nd: M.Node, -y1: M.Node, -y2: M.Node)
+  -> {get3(place(self, nd, y1, y2), M.other1(self)) == y1 : M.Node}:
+  match self:
+    case M.HA{}:
+      {==}
+    case M.HB{}:
+      {==}
+    case M.HC{}:
+      {==}
+
+def get3_o2(+self: M.Host, -nd: M.Node, -y1: M.Node, -y2: M.Node)
+  -> {get3(place(self, nd, y1, y2), M.other2(self)) == y2 : M.Node}:
+  match self:
+    case M.HA{}:
+      {==}
+    case M.HB{}:
+      {==}
+    case M.HC{}:
+      {==}
+
+# self's own NF
+def f8_nf(+self: M.Host, +nd: M.Node, +gh: M.Ghost, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: H8(self, nd, gh, x1, x2, rest)) -> S.T(NF(self, nd, x1, x2, ggs(gh), gls(gh))):
+  match self:
+    case M.HA{}:
+      +gs = ggs(gh)
+      +ls = gls(gh)
+      +n3 = {N3{nd, x1, x2} : N3}
+      and_l(NF(M.HA{}, nd, x1, x2, gs, ls), NF(M.HB{}, x1, nd, x2, gs, ls) && NF(M.HC{}, x2, nd, x1, gs, ls),
+        f8b_nfs(n3, gs, ls, gcs(gh), gtb(gh), rest, w))
+    case M.HB{}:
+      +gs = ggs(gh)
+      +ls = gls(gh)
+      +n3 = {N3{x1, nd, x2} : N3}
+      and_l(NF(M.HB{}, nd, x1, x2, gs, ls), NF(M.HC{}, x2, x1, nd, gs, ls),
+        and_r(NF(M.HA{}, x1, nd, x2, gs, ls), NF(M.HB{}, nd, x1, x2, gs, ls) && NF(M.HC{}, x2, x1, nd, gs, ls),
+          f8b_nfs(n3, gs, ls, gcs(gh), gtb(gh), rest, w)))
+    case M.HC{}:
+      +gs = ggs(gh)
+      +ls = gls(gh)
+      +n3 = {N3{x1, x2, nd} : N3}
+      and_r(NF(M.HB{}, x2, x1, nd, gs, ls), NF(M.HC{}, nd, x1, x2, gs, ls),
+        and_r(NF(M.HA{}, x1, x2, nd, gs, ls), NF(M.HB{}, x2, x1, nd, gs, ls) && NF(M.HC{}, nd, x1, x2, gs, ls),
+          f8b_nfs(n3, gs, ls, gcs(gh), gtb(gh), rest, w)))
+
+# law 7's NI for any laptop
+def ni3(+self: M.Host, +nd: M.Node, +tb: List<&2, List<&2, M.Entry>>, +ls: List<&2, M.LeaderRec>,
+  +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>, +q: M.Host, +w: S.T(FB(self, nd, tb, ls, x1, x2, rest)))
+  -> S.T(NI(q, get3(place(self, nd, x1, x2), q), tb, ls)):
+  match self q:
+    case M.HA{} M.HA{}:
+      fb_ni(M.HA{}, nd, tb, ls, x1, x2, rest, w)
+    case M.HA{} M.HB{}:
+      fb_x1(M.HA{}, nd, tb, ls, x1, x2, rest, w)
+    case M.HA{} M.HC{}:
+      fb_x2(M.HA{}, nd, tb, ls, x1, x2, rest, w)
+    case M.HB{} M.HA{}:
+      fb_x1(M.HB{}, nd, tb, ls, x1, x2, rest, w)
+    case M.HB{} M.HB{}:
+      fb_ni(M.HB{}, nd, tb, ls, x1, x2, rest, w)
+    case M.HB{} M.HC{}:
+      fb_x2(M.HB{}, nd, tb, ls, x1, x2, rest, w)
+    case M.HC{} M.HA{}:
+      fb_x1(M.HC{}, nd, tb, ls, x1, x2, rest, w)
+    case M.HC{} M.HB{}:
+      fb_x2(M.HC{}, nd, tb, ls, x1, x2, rest, w)
+    case M.HC{} M.HC{}:
+      fb_ni(M.HC{}, nd, tb, ls, x1, x2, rest, w)
+
+# pieces of NF
+def nf_n1(+h: M.Host, nd: M.Node, +y1: M.Node, +y2: M.Node, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  w: S.T(NF(h, nd, y1, y2, gs, ls))) -> S.T(Nat.is_le(M.head_epoch(M.log_of(nd)), M.term_of(nd))):
+  match nd:
+    case M.Node{M.Disk{+t, v, +l}, M.Mem{+r, ld, f, c, +p, e, +pa, +pb, +pc}}:
+      and_l(Nat.is_le(M.head_epoch(l), t),
+        S.imp(M.is_leader(r), pend_ep(p, t) && (hasLRw(ls, t, M.ext(p, l)) && PP(h, pa, pb, pc, t, M.ext(p, l), y1, y2, gs)))
+          && S.imp(M.is_candidate(r), all_own(gs, h, t, l)), w)
+
+def nf_lead(+h: M.Host, nd: M.Node, +y1: M.Node, +y2: M.Node, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  w: S.T(NF(h, nd, y1, y2, gs, ls)), hl: S.T(M.is_leader(M.role_of(nd))))
+  -> S.T(pend_ep(M.pending_of(nd), M.term_of(nd)) && (hasLRw(ls, M.term_of(nd), M.ext(M.pending_of(nd), M.log_of(nd)))
+       && PP(h, M.peer_of(M.mem_of(nd), M.HA{}), M.peer_of(M.mem_of(nd), M.HB{}), M.peer_of(M.mem_of(nd), M.HC{}),
+         M.term_of(nd), M.ext(M.pending_of(nd), M.log_of(nd)), y1, y2, gs))):
+  match nd:
+    case M.Node{M.Disk{+t, v, +l}, M.Mem{+r, ld, f, c, +p, e, +pa, +pb, +pc}}:
+      +la = pend_ep(p, t) && (hasLRw(ls, t, M.ext(p, l)) && PP(h, pa, pb, pc, t, M.ext(p, l), y1, y2, gs))
+      imp_e(M.is_leader(r), la,
+        and_l(S.imp(M.is_leader(r), la), S.imp(M.is_candidate(r), all_own(gs, h, t, l)),
+          and_r(Nat.is_le(M.head_epoch(l), t), S.imp(M.is_leader(r), la) && S.imp(M.is_candidate(r), all_own(gs, h, t, l)), w)),
+        hl)
+
+def nf_cand(+h: M.Host, nd: M.Node, +y1: M.Node, +y2: M.Node, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  w: S.T(NF(h, nd, y1, y2, gs, ls))) -> S.T(S.imp(M.is_candidate(M.role_of(nd)), all_own(gs, h, M.term_of(nd), M.log_of(nd)))):
+  match nd:
+    case M.Node{M.Disk{+t, v, +l}, M.Mem{+r, ld, f, c, +p, e, +pa, +pb, +pc}}:
+      +la = pend_ep(p, t) && (hasLRw(ls, t, M.ext(p, l)) && PP(h, pa, pb, pc, t, M.ext(p, l), y1, y2, gs))
+      and_r(S.imp(M.is_leader(r), la), S.imp(M.is_candidate(r), all_own(gs, h, t, l)),
+        and_r(Nat.is_le(M.head_epoch(l), t), S.imp(M.is_leader(r), la) && S.imp(M.is_candidate(r), all_own(gs, h, t, l)), w))
+
+# NF with the leader's progress changed
+def nf_pp(+h: M.Host, +t: Nat, -v: M.Vote, +l: List<&2, M.Entry>, +r: M.Role, -ld: Maybe<&2, M.Host>, -f: Bool, -c: Nat,
+  +p: Maybe<&2, M.Entry>, -e: M.Elect, +pa: M.Peer, +pb: M.Peer, +pc: M.Peer, +qa: M.Peer, +qb: M.Peer, +qc: M.Peer,
+  +y1: M.Node, +y2: M.Node, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +w: S.T(NF(h, M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}}, y1, y2, gs, ls)),
+  hp: S.T(M.is_leader(r)) -> S.T(PP(h, pa, pb, pc, t, M.ext(p, l), y1, y2, gs)) -> S.T(PP(h, qa, qb, qc, t, M.ext(p, l), y1, y2, gs)))
+  -> S.T(NF(h, M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, qa, qb, qc}}, y1, y2, gs, ls)):
+  +el = M.ext(p, l)
+  +la = pend_ep(p, t) && (hasLRw(ls, t, el) && PP(h, pa, pb, pc, t, el, y1, y2, gs))
+  +lb = pend_ep(p, t) && (hasLRw(ls, t, el) && PP(h, qa, qb, qc, t, el, y1, y2, gs))
+  +ca = S.imp(M.is_candidate(r), all_own(gs, h, t, l))
+  +wr = and_r(Nat.is_le(M.head_epoch(l), t), S.imp(M.is_leader(r), la) && ca, w)
+  and_i(Nat.is_le(M.head_epoch(l), t), S.imp(M.is_leader(r), lb) && ca,
+    and_l(Nat.is_le(M.head_epoch(l), t), S.imp(M.is_leader(r), la) && ca, w),
+    and_i(S.imp(M.is_leader(r), lb), ca,
+      imp_from(M.is_leader(r), lb,
+        +y => +x = imp_e(M.is_leader(r), la, and_l(S.imp(M.is_leader(r), la), ca, wr), y)
+          +x2 = and_r(pend_ep(p, t), hasLRw(ls, t, el) && PP(h, pa, pb, pc, t, el, y1, y2, gs), x)
+          and_i(pend_ep(p, t), hasLRw(ls, t, el) && PP(h, qa, qb, qc, t, el, y1, y2, gs),
+            and_l(pend_ep(p, t), hasLRw(ls, t, el) && PP(h, pa, pb, pc, t, el, y1, y2, gs), x),
+            and_i(hasLRw(ls, t, el), PP(h, qa, qb, qc, t, el, y1, y2, gs),
+              and_l(hasLRw(ls, t, el), PP(h, pa, pb, pc, t, el, y1, y2, gs), x2),
+              hp(y, and_r(hasLRw(ls, t, el), PP(h, pa, pb, pc, t, el, y1, y2, gs), x2))))),
+      and_r(S.imp(M.is_leader(r), la), ca, wr)))
+
+# set_peer_of: the progress for h is x, and good when h is not self
+def nf_setp_m(+self: M.Host, +h: M.Host, +t: Nat, -v: M.Vote, +l: List<&2, M.Entry>, +r: M.Role, -ld: Maybe<&2, M.Host>,
+  -f: Bool, -c: Nat, +p: Maybe<&2, M.Entry>, -e: M.Elect, +pa: M.Peer, +pb: M.Peer, +pc: M.Peer, +x: M.Peer,
+  +y1: M.Node, +y2: M.Node, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  +w: S.T(NF(self, M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}}, y1, y2, gs, ls)),
+  +hx: S.T(S.imp(M.is_leader(r), PFq(h, x, t, M.ext(p, l),
+    get3(place(self, M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}}, y1, y2), h), gs))))
+  -> S.T(NF(self, M.set_peer_of(M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}}, h, x), y1, y2, gs, ls)):
+  match self h:
+    case M.HA{} M.HA{}:
+      +el = M.ext(p, l)
+      nf_pp(M.HA{}, t, v, l, r, ld, f, c, p, e, pa, pb, pc, x, pb, pc, y1, y2, gs, ls, w, +y => +z => z)
+    case M.HA{} M.HB{}:
+      +el = M.ext(p, l)
+      nf_pp(M.HA{}, t, v, l, r, ld, f, c, p, e, pa, pb, pc, pa, x, pc, y1, y2, gs, ls, w,
+        +y => +z => and_i(PFq(M.HB{}, x, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs),
+          imp_e(M.is_leader(r), PFq(M.HB{}, x, t, el, y1, gs), hx, y),
+          and_r(PFq(M.HB{}, pb, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), z)))
+    case M.HA{} M.HC{}:
+      +el = M.ext(p, l)
+      nf_pp(M.HA{}, t, v, l, r, ld, f, c, p, e, pa, pb, pc, pa, pb, x, y1, y2, gs, ls, w,
+        +y => +z => and_i(PFq(M.HB{}, pb, t, el, y1, gs), PFq(M.HC{}, x, t, el, y2, gs),
+          and_l(PFq(M.HB{}, pb, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), z),
+          imp_e(M.is_leader(r), PFq(M.HC{}, x, t, el, y2, gs), hx, y)))
+    case M.HB{} M.HA{}:
+      +el = M.ext(p, l)
+      nf_pp(M.HB{}, t, v, l, r, ld, f, c, p, e, pa, pb, pc, x, pb, pc, y1, y2, gs, ls, w,
+        +y => +z => and_i(PFq(M.HA{}, x, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs),
+          imp_e(M.is_leader(r), PFq(M.HA{}, x, t, el, y1, gs), hx, y),
+          and_r(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), z)))
+    case M.HB{} M.HB{}:
+      +el = M.ext(p, l)
+      nf_pp(M.HB{}, t, v, l, r, ld, f, c, p, e, pa, pb, pc, pa, x, pc, y1, y2, gs, ls, w, +y => +z => z)
+    case M.HB{} M.HC{}:
+      +el = M.ext(p, l)
+      nf_pp(M.HB{}, t, v, l, r, ld, f, c, p, e, pa, pb, pc, pa, pb, x, y1, y2, gs, ls, w,
+        +y => +z => and_i(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HC{}, x, t, el, y2, gs),
+          and_l(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), z),
+          imp_e(M.is_leader(r), PFq(M.HC{}, x, t, el, y2, gs), hx, y)))
+    case M.HC{} M.HA{}:
+      +el = M.ext(p, l)
+      nf_pp(M.HC{}, t, v, l, r, ld, f, c, p, e, pa, pb, pc, x, pb, pc, y1, y2, gs, ls, w,
+        +y => +z => and_i(PFq(M.HA{}, x, t, el, y1, gs), PFq(M.HB{}, pb, t, el, y2, gs),
+          imp_e(M.is_leader(r), PFq(M.HA{}, x, t, el, y1, gs), hx, y),
+          and_r(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HB{}, pb, t, el, y2, gs), z)))
+    case M.HC{} M.HB{}:
+      +el = M.ext(p, l)
+      nf_pp(M.HC{}, t, v, l, r, ld, f, c, p, e, pa, pb, pc, pa, x, pc, y1, y2, gs, ls, w,
+        +y => +z => and_i(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HB{}, x, t, el, y2, gs),
+          and_l(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HB{}, pb, t, el, y2, gs), z),
+          imp_e(M.is_leader(r), PFq(M.HB{}, x, t, el, y2, gs), hx, y)))
+    case M.HC{} M.HC{}:
+      +el = M.ext(p, l)
+      nf_pp(M.HC{}, t, v, l, r, ld, f, c, p, e, pa, pb, pc, pa, pb, x, y1, y2, gs, ls, w, +y => +z => z)
+
+# Changes to self's node that keep its log and leave it no new leadership
+def h8_set_elect(+self: M.Host, nd: M.Node, +gh: M.Ghost, +x: M.Elect, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest)) -> H8(self, M.set_elect(nd, x), gh, x1, x2, rest):
+  match nd:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      f8_node(self, nd0, M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, x, pa, pb, pc}}, gh, x1, x2, rest, w,
+        suf_refl(l), grl_refl(nd0, gls(gh)), f8_nf(self, nd0, gh, x1, x2, rest, w))
+
+def h8_set_contact(+self: M.Host, nd: M.Node, +gh: M.Ghost, +h: M.Host, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest)) -> H8(self, M.set_contact(nd, h), gh, x1, x2, rest):
+  match nd:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      f8_node(self, nd0, M.Node{M.Disk{t, v, l}, M.Mem{r, Some{h}, True{}, c, p, e, pa, pb, pc}}, gh, x1, x2, rest, w,
+        suf_refl(l), grl_refl(nd0, gls(gh)), f8_nf(self, nd0, gh, x1, x2, rest, w))
+
+def h8_set_quiet(+self: M.Host, nd: M.Node, +gh: M.Ghost, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest)) -> H8(self, M.set_quiet(nd), gh, x1, x2, rest):
+  match nd:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      f8_node(self, nd0, M.Node{M.Disk{t, v, l}, M.Mem{r, ld, False{}, c, p, e, pa, pb, pc}}, gh, x1, x2, rest, w,
+        suf_refl(l), grl_refl(nd0, gls(gh)), f8_nf(self, nd0, gh, x1, x2, rest, w))
+
+def h8_fol(+self: M.Host, nd: M.Node, +gh: M.Ghost, +ld2: Maybe<&2, M.Host>, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest)) -> H8(self, M.to_follower(nd, ld2), gh, x1, x2, rest):
+  match nd:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      f8_node(self, nd0, M.to_follower(nd0, ld2), gh, x1, x2, rest, w, suf_refl(l), Unit{},
+        and_i(Nat.is_le(M.head_epoch(l), t), True{},
+          nf_n1(self, nd0, x1, x2, ggs(gh), gls(gh), f8_nf(self, nd0, gh, x1, x2, rest, w)), Unit{}))
+
+# become_follower, to a term at least the node's
+def h8_bf(+self: M.Host, nd: M.Node, +gh: M.Ghost, +t2: Nat, +ld2: Maybe<&2, M.Host>, ok: Bool, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest), +hle: S.T(Nat.is_le(M.term_of(nd), t2)))
+  -> H8(self, M.become_follower(nd, t2, ld2, ok), gh, x1, x2, rest):
+  match nd ok:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}} True{}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      f8_node(self, nd0, M.become_follower(nd0, t2, ld2, True{}), gh, x1, x2, rest, w, suf_refl(l), Unit{},
+        and_i(Nat.is_le(M.head_epoch(l), t2), True{},
+          le_trans(M.head_epoch(l), t, t2,
+            nf_n1(self, nd0, x1, x2, ggs(gh), gls(gh), f8_nf(self, nd0, gh, x1, x2, rest, w)), hle), Unit{}))
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}} False{}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      f8_node(self, nd0, M.become_follower(nd0, t2, ld2, False{}), gh, x1, x2, rest, w, suf_refl(l), Unit{},
+        and_i(Nat.is_le(M.head_epoch(l), t), True{},
+          nf_n1(self, nd0, x1, x2, ggs(gh), gls(gh), f8_nf(self, nd0, gh, x1, x2, rest, w)), Unit{}))
+
+def h8_crash(+self: M.Host, nd: M.Node, +gh: M.Ghost, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest))
+  -> H8(self, M.Node{M.disk_of(nd), M.fresh_mem()}, gh, x1, x2, rest):
+  match nd:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      f8_node(self, nd0, M.Node{M.Disk{t, v, l}, M.fresh_mem()}, gh, x1, x2, rest, w, suf_refl(l), Unit{},
+        and_i(Nat.is_le(M.head_epoch(l), t), True{},
+          nf_n1(self, nd0, x1, x2, ggs(gh), gls(gh), f8_nf(self, nd0, gh, x1, x2, rest, w)), Unit{}))
+
+# set_peer_of, with good progress for h when self leads
+def h8_setp(+self: M.Host, nd: M.Node, +gh: M.Ghost, h: M.Host, +x: M.Peer, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest),
+  +hx: S.T(S.imp(M.is_leader(M.role_of(nd)), PFq(h, x, M.term_of(nd), M.ext(M.pending_of(nd), M.log_of(nd)),
+    get3(place(self, nd, x1, x2), h), ggs(gh)))))
+  -> H8(self, M.set_peer_of(nd, h, x), gh, x1, x2, rest):
+  match nd h:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}} M.HA{}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      f8_node(self, nd0, M.set_peer_of(nd0, M.HA{}, x), gh, x1, x2, rest, w, suf_refl(l), grl_refl(nd0, gls(gh)),
+        nf_setp_m(self, M.HA{}, t, v, l, r, ld, f, c, p, e, pa, pb, pc, x, x1, x2, ggs(gh), gls(gh),
+          f8_nf(self, nd0, gh, x1, x2, rest, w), hx))
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}} M.HB{}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      f8_node(self, nd0, M.set_peer_of(nd0, M.HB{}, x), gh, x1, x2, rest, w, suf_refl(l), grl_refl(nd0, gls(gh)),
+        nf_setp_m(self, M.HB{}, t, v, l, r, ld, f, c, p, e, pa, pb, pc, x, x1, x2, ggs(gh), gls(gh),
+          f8_nf(self, nd0, gh, x1, x2, rest, w), hx))
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c, +p, +e, +pa, +pb, +pc}} M.HC{}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c, p, e, pa, pb, pc}} : M.Node}
+      f8_node(self, nd0, M.set_peer_of(nd0, M.HC{}, x), gh, x1, x2, rest, w, suf_refl(l), grl_refl(nd0, gls(gh)),
+        nf_setp_m(self, M.HC{}, t, v, l, r, ld, f, c, p, e, pa, pb, pc, x, x1, x2, ggs(gh), gls(gh),
+          f8_nf(self, nd0, gh, x1, x2, rest, w), hx))
+
+# Commits (advance_commit)
+# - - - - - - - - - - - -
+
+def tf_sr(+tb: List<&2, List<&2, M.Entry>>, +ls: List<&2, M.LeaderRec>, w: S.T(TF(tb, ls))) -> S.T(SR(tb)):
+  and_l(SR(tb), FWT(tb) && RW(tb, ls), w)
+
+def tf_fw(+tb: List<&2, List<&2, M.Entry>>, +ls: List<&2, M.LeaderRec>, w: S.T(TF(tb, ls))) -> S.T(FWT(tb)):
+  and_l(FWT(tb), RW(tb, ls), and_r(SR(tb), FWT(tb) && RW(tb, ls), w))
+
+def tf_rw(+tb: List<&2, List<&2, M.Entry>>, +ls: List<&2, M.LeaderRec>, w: S.T(TF(tb, ls))) -> S.T(RW(tb, ls)):
+  and_r(FWT(tb), RW(tb, ls), and_r(SR(tb), FWT(tb) && RW(tb, ls), w))
+
+def le_ge(+a: Nat, +b: Nat, w: S.T(Nat.is_le(a, b))) -> S.T(Nat.is_ge(b, a)):
+  match a b:
+    case 0n 0n:
+      Unit{}
+    case 0n 1n+bp:
+      Unit{}
+    case 1n+ap 0n:
+      Empty.absurd(S.T(Nat.is_ge(0n, 1n+ap)), w)
+    case 1n+ap 1n+bp:
+      le_ge(ap, bp, w)
+
+def max_one(+a: Nat, +b: Nat) -> S.T(Nat.is_eq(Nat.max(a, b), a) || Nat.is_eq(Nat.max(a, b), b)):
+  match a b:
+    case 0n +b0:
+      or_r(Nat.is_eq(b0, 0n), Nat.is_eq(b0, b0), eq_refl(b0))
+    case 1n+ap 0n:
+      or_l(Nat.is_eq(1n+ap, 1n+ap), Nat.is_eq(1n+ap, 0n), eq_refl(1n+ap))
+    case 1n+ap 1n+bp:
+      max_one(ap, bp)
+
+# the median of three is at most the second or the third
+def mid_le(+a: Nat, +b: Nat, +c: Nat) -> S.T(Nat.is_le(M.mid(a, b, c), b) || Nat.is_le(M.mid(a, b, c), c)):
+  +x = Nat.min(a, b)
+  +y = Nat.min(Nat.max(a, b), c)
+  +m = Nat.max(x, y)
+  or_e(Nat.is_eq(m, x), Nat.is_eq(m, y), max_one(x, y), S.T(Nat.is_le(m, b) || Nat.is_le(m, c)),
+    +h => or_l(Nat.is_le(m, b), Nat.is_le(m, c), le_trans(m, x, b, eq_le(m, x, h), min_le_r(a, b))),
+    +h => or_r(Nat.is_le(m, b), Nat.is_le(m, c), le_trans(m, y, c, eq_le(m, y, h), min_le_r(Nat.max(a, b), c))))
+
+# the entry at c has term t: c is in the log, and the log up to c is not
+# empty with top term t
+def et_upto(l: List<&2, M.Entry>, +c: Nat, +t: Nat, h: S.T(M.opt_eq(M.entry_term(l, c), Some{t})))
+  -> S.T(Nat.is_le(1n, c) && (Nat.is_le(c, M.len(l)) && (nonempty(M.upto(l, c)) && Nat.is_eq(M.head_epoch(M.upto(l, c)), t)))):
+  match l:
+    case Nil{}:
+      Empty.absurd(S.T(Nat.is_le(1n, c) && (Nat.is_le(c, 0n) && (nonempty([]) && Nat.is_eq(0n, t)))), h)
+    case M.Entry{+e, +i, +k} <> +r:
+      +x = {M.Entry{e, i, k} : M.Entry}
+      bool_case(Nat.is_eq(1n+M.len(r), c),
+        z => (S.T(M.opt_eq(M.m_epoch(Bool.pick(Maybe<&2, M.Entry>, z, Some{x}, M.entry_at(r, c))), Some{t}))
+               -> S.T(Nat.is_le(1n, c) && (Nat.is_le(c, 1n+M.len(r)) && (nonempty(M.upto(x <> r, c))
+                    && Nat.is_eq(M.head_epoch(M.upto(x <> r, c)), t))))),
+        +y => +a => +ec = eq_sound(1n+M.len(r), c, y)
+          and_i(Nat.is_le(1n, c), Nat.is_le(c, 1n+M.len(r)) && (nonempty(M.upto(x <> r, c)) && Nat.is_eq(M.head_epoch(M.upto(x <> r, c)), t)),
+            tr(Nat, z => S.T(Nat.is_le(1n, z)), 1n+M.len(r), c, ec, le_zero(M.len(r))),
+            and_i(Nat.is_le(c, 1n+M.len(r)), nonempty(M.upto(x <> r, c)) && Nat.is_eq(M.head_epoch(M.upto(x <> r, c)), t),
+              eq_le(c, 1n+M.len(r), eq_sym(1n+M.len(r), c, y)),
+              tr(Bool, z => S.T(nonempty(Bool.pick(List<&2, M.Entry>, z, x <> r, M.upto(r, c)))
+                  && Nat.is_eq(M.head_epoch(Bool.pick(List<&2, M.Entry>, z, x <> r, M.upto(r, c))), t)),
+                True{}, Nat.is_le(1n+M.len(r), c), t_eq(Nat.is_le(1n+M.len(r), c), eq_le(1n+M.len(r), c, y)), a))),
+        +y => +a => +rc = et_upto(r, c, t, a)
+          +q = nonempty(M.upto(r, c)) && Nat.is_eq(M.head_epoch(M.upto(r, c)), t)
+          +r1 = and_r(Nat.is_le(1n, c), Nat.is_le(c, M.len(r)) && q, rc)
+          +hc = and_l(Nat.is_le(c, M.len(r)), q, r1)
+          and_i(Nat.is_le(1n, c), Nat.is_le(c, 1n+M.len(r)) && (nonempty(M.upto(x <> r, c)) && Nat.is_eq(M.head_epoch(M.upto(x <> r, c)), t)),
+            and_l(Nat.is_le(1n, c), Nat.is_le(c, M.len(r)) && q, rc),
+            and_i(Nat.is_le(c, 1n+M.len(r)), nonempty(M.upto(x <> r, c)) && Nat.is_eq(M.head_epoch(M.upto(x <> r, c)), t),
+              le_up(c, M.len(r), hc),
+              tr(Bool, z => S.T(nonempty(Bool.pick(List<&2, M.Entry>, z, x <> r, M.upto(r, c)))
+                  && Nat.is_eq(M.head_epoch(Bool.pick(List<&2, M.Entry>, z, x <> r, M.upto(r, c))), t)),
+                False{}, Nat.is_le(1n+M.len(r), c), f_eq(Nat.is_le(1n+M.len(r), c), le_nle_succ(c, M.len(r), hc)),
+                and_r(Nat.is_le(c, M.len(r)), q, r1)))))(h)
+
+# a follower whose progress is at least c holds the leader's log up to c
+def pfq_hold(+q: M.Host, x: M.Peer, +t: Nat, +p: Maybe<&2, M.Entry>, +l: List<&2, M.Entry>, +ndq: M.Node,
+  +gs: List<&2, M.Grant>, +c: Nat, +w: S.T(PFq(q, x, t, M.ext(p, l), ndq, gs)), +hm: S.T(Nat.is_le(c, M.match_or0(x))),
+  h1: S.T(Nat.is_le(1n, c)), +hcl: S.T(Nat.is_le(c, M.len(l)))) -> S.T(HOLDSn(M.upto(l, c), q, t, ndq, gs)):
+  match x:
+    case M.Peer{None{}, rs}:
+      Empty.absurd(S.T(HOLDSn(M.upto(l, c), q, t, ndq, gs)), le_trans(1n, c, 0n, h1, hm))
+    case M.Peer{Some{+v}, rs}:
+      +el = M.ext(p, l)
+      +xl = M.upto(el, v)
+      +pr = M.upto(l, c)
+      +hx = and_r(Nat.is_le(v, M.len(el)), HOLDSn(xl, q, t, ndq, gs), w)
+      +s = tr(List<&2, M.Entry>, z => S.T(suf(z, xl)), M.upto(xl, c), pr,
+             trans(List<&2, M.Entry>, M.upto(xl, c), M.upto(el, c), pr, upto_upto(el, v, c, hm), upto_ext(p, l, c, hcl)),
+             suf_upto(xl, c))
+      and_i(suf(pr, M.log_of(ndq)), GC(gs, q, t, pr),
+        suf_trans(pr, xl, M.log_of(ndq), s, and_l(suf(xl, M.log_of(ndq)), GC(gs, q, t, xl), hx)),
+        gc_suf(gs, q, t, pr, xl, s, and_r(suf(xl, M.log_of(ndq)), GC(gs, q, t, xl), hx)))
+
+def pp_o1(+self: M.Host, -r: M.Role, -ld: Maybe<&2, M.Host>, -f: Bool, -c: Nat, -p: Maybe<&2, M.Entry>, -e: M.Elect,
+  +pa: M.Peer, +pb: M.Peer, +pc: M.Peer, +t: Nat, +el: List<&2, M.Entry>, +y1: M.Node, +y2: M.Node,
+  +gs: List<&2, M.Grant>, +w: S.T(PP(self, pa, pb, pc, t, el, y1, y2, gs)))
+  -> S.T(PFq(M.other1(self), M.peer_of(M.Mem{r, ld, f, c, p, e, pa, pb, pc}, M.other1(self)), t, el, y1, gs)):
+  match self:
+    case M.HA{}:
+      and_l(PFq(M.HB{}, pb, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), w)
+    case M.HB{}:
+      and_l(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), w)
+    case M.HC{}:
+      and_l(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HB{}, pb, t, el, y2, gs), w)
+
+def pp_o2(+self: M.Host, -r: M.Role, -ld: Maybe<&2, M.Host>, -f: Bool, -c: Nat, -p: Maybe<&2, M.Entry>, -e: M.Elect,
+  +pa: M.Peer, +pb: M.Peer, +pc: M.Peer, +t: Nat, +el: List<&2, M.Entry>, +y1: M.Node, +y2: M.Node,
+  +gs: List<&2, M.Grant>, +w: S.T(PP(self, pa, pb, pc, t, el, y1, y2, gs)))
+  -> S.T(PFq(M.other2(self), M.peer_of(M.Mem{r, ld, f, c, p, e, pa, pb, pc}, M.other2(self)), t, el, y2, gs)):
+  match self:
+    case M.HA{}:
+      and_r(PFq(M.HB{}, pb, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), w)
+    case M.HB{}:
+      and_r(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HC{}, pc, t, el, y2, gs), w)
+    case M.HC{}:
+      and_r(PFq(M.HA{}, pa, t, el, y1, gs), PFq(M.HB{}, pb, t, el, y2, gs), w)
+
+# a new commit by self, counting q
+def cf_new(+self: M.Host, +nd: M.Node, +y1: M.Node, +y2: M.Node, +q: M.Host, +ndq: M.Node, +t: Nat, +k: Nat,
+  +pr: List<&2, M.Entry>, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>,
+  hq: {get3(place(self, nd, y1, y2), q) == ndq : M.Node}, hne: S.T(Bool.not(M.Host.eq(self, q))),
+  h1: S.T(HOLDSn(pr, self, t, nd, gs)), h2: S.T(HOLDSn(pr, q, t, ndq, gs)),
+  hp: S.T(nonempty(pr) && Nat.is_eq(M.head_epoch(pr), t)), ha: S.T(HA(pr, t, ls)))
+  -> S.T(CF(M.Commit{t, k, pr, self, q}, place(self, nd, y1, y2), gs, ls)):
+  +n3 = place(self, nd, y1, y2)
+  +ea = (nonempty(pr) && Nat.is_eq(M.head_epoch(pr), t)) && HA(pr, t, ls)
+  and_i(Bool.not(M.Host.eq(self, q)), HOLDSn(pr, self, t, get3(n3, self), gs) && (HOLDSn(pr, q, t, get3(n3, q), gs) && ea), hne,
+    and_i(HOLDSn(pr, self, t, get3(n3, self), gs), HOLDSn(pr, q, t, get3(n3, q), gs) && ea,
+      tr(M.Node, z => S.T(HOLDSn(pr, self, t, z, gs)), nd, get3(n3, self),
+        sym(M.Node, get3(n3, self), nd, get3_self(self, nd, y1, y2)), h1),
+      and_i(HOLDSn(pr, q, t, get3(n3, q), gs), ea,
+        tr(M.Node, z => S.T(HOLDSn(pr, q, t, z, gs)), ndq, get3(n3, q), sym(M.Node, get3(n3, q), ndq, hq), h2),
+        and_i(nonempty(pr) && Nat.is_eq(M.head_epoch(pr), t), HA(pr, t, ls), hp, ha))))
+
+def f8_addc(+n3: N3, +gs: List<&2, M.Grant>, +ls: List<&2, M.LeaderRec>, +cs: List<&2, M.Commit>,
+  +tb: List<&2, List<&2, M.Entry>>, +net: List<&2, M.Msg>, +cm: M.Commit, +w: S.T(F8B(n3, gs, ls, cs, tb, net)),
+  h: S.T(CF(cm, n3, gs, ls))) -> S.T(F8B(n3, gs, ls, cm <> cs, tb, net)):
+  f8b_mk(n3, gs, ls, cm <> cs, tb, net, f8b_tf(n3, gs, ls, cs, tb, net, w), f8b_lfs(n3, gs, ls, cs, tb, net, w),
+    f8b_gfs(n3, gs, ls, cs, tb, net, w),
+    and_i(CF(cm, n3, gs, ls), CFS(cs, n3, gs, ls), h, f8b_cfs(n3, gs, ls, cs, tb, net, w)),
+    f8b_nfs(n3, gs, ls, cs, tb, net, w), f8b_mfs(n3, gs, ls, cs, tb, net, w))
+
+def h8_commit_go(+self: M.Host, nd: M.Node, gh: M.Ghost, +c: Nat, +m1: Nat, good: Bool, +x1: M.Node, +x2: M.Node,
+  +rest: List<&2, M.Msg>, +w: H8(self, nd, gh, x1, x2, rest),
+  hcf: S.T(good) -> S.T(CF(M.Commit{M.term_of(nd), c, M.upto(M.log_of(nd), c), self,
+    Bool.pick(M.Host, Nat.is_ge(m1, c), M.other1(self), M.other2(self))}, place(self, nd, x1, x2), ggs(gh), gls(gh))))
+  -> H8Out(self, M.commit_go(self, nd, gh, c, m1, good), x1, x2, rest):
+  match nd gh good:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c0, +p, +e, +pa, +pb, +pc}} M.Ghost{+gs, +ls, +cs, +tb} True{}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c0, p, e, pa, pb, pc}} : M.Node}
+      +cm = {M.Commit{t, c, M.upto(l, c), self, Bool.pick(M.Host, Nat.is_ge(m1, c), M.other1(self), M.other2(self))} : M.Commit}
+      +gh0 = {M.Ghost{gs, ls, cs, tb} : M.Ghost}
+      f8_node(self, nd0, M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, Nat.max(c0, c), p, e, pa, pb, pc}},
+        M.Ghost{gs, ls, cm <> cs, tb}, x1, x2, rest,
+        f8_addc(place(self, nd0, x1, x2), gs, ls, cs, tb, rest, cm, w, hcf(Unit{})),
+        suf_refl(l), grl_refl(nd0, ls), f8_nf(self, nd0, gh0, x1, x2, rest, w))
+    case nd1 gh1 False{}:
+      w
+
+def h8_advance(+self: M.Host, nd: M.Node, +gh: M.Ghost, +x1: M.Node, +x2: M.Node, +rest: List<&2, M.Msg>,
+  +w: H8(self, nd, gh, x1, x2, rest), +hl: S.T(M.is_leader(M.role_of(nd))), +hgl: S.T(GL(ggs(gh), self, M.term_of(nd))),
+  +hal: S.T(AL(gls(gh), ggs(gh))), +hut: S.T(S.all_up_to_date(ggs(gh))))
+  -> H8Out(self, M.advance_commit(self, nd, gh), x1, x2, rest):
+  match nd:
+    case M.Node{M.Disk{+t, +v, +l}, M.Mem{+r, +ld, +f, +c0, +p, +e, +pa, +pb, +pc}}:
+      +nd0 = {M.Node{M.Disk{t, v, l}, M.Mem{r, ld, f, c0, p, e, pa, pb, pc}} : M.Node}
+      +mem = {M.Mem{r, ld, f, c0, p, e, pa, pb, pc} : M.Mem}
+      +m1 = M.match_or0(M.peer_of(mem, M.other1(self)))
+      +m2 = M.match_or0(M.peer_of(mem, M.other2(self)))
+      +c = M.mid(M.len(l), m1, m2)
+      +gs = ggs(gh)
+      +ls = gls(gh)
+      +tb = gtb(gh)
+      +el = M.ext(p, l)
+      +pr = M.upto(l, c)
+      +n3 = place(self, nd0, x1, x2)
+      +wl = nf_lead(self, nd0, x1, x2, gs, ls, f8_nf(self, nd0, gh, x1, x2, rest, w), hl)
+      +wpp = and_r(hasLRw(ls, t, el), PP(self, pa, pb, pc, t, el, x1, x2, gs),
+               and_r(pend_ep(p, t), hasLRw(ls, t, el) && PP(self, pa, pb, pc, t, el, x1, x2, gs), wl))
+      +wt = f8b_tf(n3, gs, ls, gcs(gh), tb, rest, w)
+      +hsr = tf_sr(tb, ls, wt)
+      +hfw = tf_fw(tb, ls, wt)
+      +hrw = tf_rw(tb, ls, wt)
+      +hlf = f8b_lfs(n3, gs, ls, gcs(gh), tb, rest, w)
+      +hgf = f8b_gfs(n3, gs, ls, gcs(gh), tb, rest, w)
+      +h1 = and_i(suf(pr, l), GC(gs, self, t, pr), suf_upto(l, c), gc_of_gl(gs, self, t, pr, hgl))
+      h8_commit_go(self, nd0, gh, c, m1, M.opt_eq(M.entry_term(l, c), Some{t}), x1, x2, rest, w,
+        +g => +et = et_upto(l, c, t, g)
+          +qq = nonempty(pr) && Nat.is_eq(M.head_epoch(pr), t)
+          +h1c = and_l(Nat.is_le(1n, c), Nat.is_le(c, M.len(l)) && qq, et)
+          +et2 = and_r(Nat.is_le(1n, c), Nat.is_le(c, M.len(l)) && qq, et)
+          +hcl = and_l(Nat.is_le(c, M.len(l)), qq, et2)
+          +hp = and_r(Nat.is_le(c, M.len(l)), qq, et2)
+          +hne = and_l(nonempty(pr), Nat.is_eq(M.head_epoch(pr), t), hp)
+          +hep = and_r(nonempty(pr), Nat.is_eq(M.head_epoch(pr), t), hp)
+          bool_case(Nat.is_ge(m1, c),
+            z => S.T(CF(M.Commit{t, c, pr, self, Bool.pick(M.Host, z, M.other1(self), M.other2(self))}, n3, gs, ls)),
+            +y => +h2 = pfq_hold(M.other1(self), M.peer_of(mem, M.other1(self)), t, p, l, x1, gs, c,
+                     pp_o1(self, r, ld, f, c0, p, e, pa, pb, pc, t, el, x1, x2, gs, wpp), ge_le(m1, c, y), h1c, hcl)
+              cf_new(self, nd0, x1, x2, M.other1(self), x1, t, c, pr, gs, ls, get3_o1(self, nd0, x1, x2), ne1(self), h1, h2, hp,
+                ha_commit(ls, gs, tb, pr, t, self, M.other1(self), hal, hlf, hgl, ne1(self),
+                  and_r(suf(pr, M.log_of(x1)), GC(gs, M.other1(self), t, pr), h2), hgf, hut, hsr, hfw, hrw, hne, hep)),
+            +y => +hc2 = or_not_l(Nat.is_le(c, m1), Nat.is_le(c, m2), mid_le(M.len(l), m1, m2),
+                       not_i(Nat.is_le(c, m1), +z => not_e(Nat.is_ge(m1, c), y, le_ge(c, m1, z))))
+              +h2 = pfq_hold(M.other2(self), M.peer_of(mem, M.other2(self)), t, p, l, x2, gs, c,
+                     pp_o2(self, r, ld, f, c0, p, e, pa, pb, pc, t, el, x1, x2, gs, wpp), hc2, h1c, hcl)
+              cf_new(self, nd0, x1, x2, M.other2(self), x2, t, c, pr, gs, ls, get3_o2(self, nd0, x1, x2), ne2(self), h1, h2, hp,
+                ha_commit(ls, gs, tb, pr, t, self, M.other2(self), hal, hlf, hgl, ne2(self),
+                  and_r(suf(pr, M.log_of(x2)), GC(gs, M.other2(self), t, pr), h2), hgf, hut, hsr, hfw, hrw, hne, hep))))
