@@ -142,9 +142,11 @@ reading the code. The Bend file only runs the maintenance path.
 | Split merge route, `native/src/cluster/routes.rs:404` | `merge_split` writes with `log::record`, `native/src/cluster/split.rs:237` |
 | `write_target`, `native/src/cluster/write.rs:68`, and the forwarded write route, `routes.rs:341` | A write too big for one message is kept at once with `keep = true` and never goes through `confirm`, `write.rs:193` |
 
-`continue_alone` (`membership.rs:268`) is not on this list. `take_over_alone`
-makes the laptop leader of a new term under the raft lock just before it
-writes (`native/src/cluster/raft.rs:521`).
+`continue_alone` (`membership.rs:268`) has the same shape with a smaller
+window. `take_over_alone` makes the laptop leader of a new term under the raft
+lock (`native/src/cluster/raft.rs:521`), lets go of it, and the write then
+waits for `writing`. Going on alone is outside the model, but the fix below
+covers it too.
 
 ### Suggested fix
 
@@ -187,6 +189,10 @@ nothing.
 - The oversize write in `commit_local`. It lets go of the database, takes it
   again through `lead_db`, and stores the write only while the laptop leads.
   Otherwise `write` tries again and finds the new leader.
+- `continue_alone`.
+
+When the join route finds that its laptop stopped leading, it now answers
+"not leader", so the joining laptop asks the new leader.
 
 This is suggested fix 2. It matches the fixed model above, in which
 `MaintWrite` needs the laptop to lead at the moment it writes.
@@ -291,8 +297,9 @@ still leads with this press pending, then takes the db lock and stores. It
 keeps the raft lock until the store is done. `handle_vote` holds the raft lock
 for its whole run, so a vote can no longer come between the check and the
 store. A laptop that stopped leading does not store the press and answers that
-it does not hold it, so `confirm_kept` cannot count it. The press is then
-confirmed by the other two or not at all. If not, `write` tries again, and a
+it does not hold it, so `confirm_kept` cannot count it. `confirm_kept` then
+returns false and `write` tries again. If the press was stored elsewhere, the
+retry finds its saved answer (`forwarded_result`) and does not run it twice. A
 Timing laptop that is cut off goes on alone as before.
 
 This is suggested fix 1. It matches the model, where `on_confirm_ok` stores the

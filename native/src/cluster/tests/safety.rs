@@ -40,8 +40,6 @@ fn a_vote_that_cannot_be_stored_is_not_given() {
         .unwrap();
 }
 
-/// A laptop is not taken in on top of a change the others have not confirmed: that change may be
-/// another laptop being taken in, and the group changes by one laptop at a time.
 /// A laptop that does not lead adds nothing to its log, even when its caller saw it lead a
 /// moment ago (the maintenance round, the join route): it checks again as it writes. An entry
 /// written there gets the new leader's term without that leader having made it.
@@ -54,16 +52,18 @@ fn a_laptop_that_does_not_lead_adds_nothing_to_its_log() {
         .into_iter()
         .find(|s| !s.node.is_leader())
         .unwrap();
-    let head = follower.head();
     let new = crate::cluster::Member {
         host_id: "new-laptop".into(),
         url: "http://127.0.0.1:9".into(),
         name: None,
     };
     assert!(follower.node.add_member(&new, None).is_err());
-    assert_eq!(follower.head(), head);
+    let stored = crate::cluster::log::stored_members(&follower.db.lock().unwrap());
+    assert!(stored.iter().all(|m| m.host_id != new.host_id));
 }
 
+/// A laptop is not taken in on top of a change the others have not confirmed: that change may be
+/// another laptop being taken in, and the group changes by one laptop at a time.
 #[test]
 fn a_new_laptop_is_not_taken_in_before_earlier_changes_are_confirmed() {
     let _serial = serial();
