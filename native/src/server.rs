@@ -851,12 +851,16 @@ impl Drop for ServerHandle {
 }
 #[cfg(feature = "desktop")]
 pub fn start(db: Arc<Mutex<Db>>, port: u16) -> Result<ServerHandle> {
-    start_bound(db, ("0.0.0.0", port)).map(|(_, handle)| handle)
+    start_bound(db, ("0.0.0.0", port), true).map(|(_, handle)| handle)
 }
 pub fn start_local(db: Arc<Mutex<Db>>) -> Result<(u16, ServerHandle)> {
-    start_bound(db, ("127.0.0.1", 0))
+    start_bound(db, ("127.0.0.1", 0), false)
 }
-fn start_bound(db: Arc<Mutex<Db>>, addr: (&str, u16)) -> Result<(u16, ServerHandle)> {
+fn start_bound(
+    db: Arc<Mutex<Db>>,
+    addr: (&str, u16),
+    enable_cluster: bool,
+) -> Result<(u16, ServerHandle)> {
     // Bind before opening the window, so a port conflict is a startup error.
     let listener = std::net::TcpListener::bind(addr)
         .map_err(|e| format!("Serverpoort {}: {e}", addr.1))?;
@@ -868,9 +872,14 @@ fn start_bound(db: Arc<Mutex<Db>>, addr: (&str, u16)) -> Result<(u16, ServerHand
         runtime.block_on(async move {
             let listener =
                 tokio::net::TcpListener::from_std(listener).expect("bound server socket");
+            let host = if enable_cluster {
+                Host::new(db, port)
+            } else {
+                Host::with_cluster(db, port, None)
+            };
             if let Err(error) = axum::serve(
                 listener.tap_io(|socket| { let _ = socket.set_nodelay(true); }),
-                router(Host::new(db, port))
+                router(host)
                     .into_make_service_with_connect_info::<std::net::SocketAddr>(),
             )
             .with_graceful_shutdown(async {
