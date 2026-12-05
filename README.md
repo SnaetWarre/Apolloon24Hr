@@ -42,7 +42,7 @@ Read [native setup](native/README.md), [VPS deployment](docs/vps-deploy.md), and
 
 After the release commit is on `main`, create a `native-v<version>` tag that matches `native/Cargo.toml` and has a section in [the changelog](CHANGELOG.md). The Release workflow checks the tag, builds and tests the Windows installer, macOS disk image, and Linux archive, then assembles a draft with SHA256 checksums. Its files can be inspected before publishing.
 
-Publishing the draft copies the verified assets to the [public release feed](https://github.com/SnaetWarre/apolloon-releases/releases). Native Apolloon reads that feed under **Beheer › Systeem & herstel › Nu controleren**. The first tagged version for this cutover is `native-v6.0.0`. Once a later native version is available, verify that an installed copy finds it, creates a backup, installs it, and reopens the race database.
+Publishing the draft makes the verified assets available on the [GitHub releases page](https://github.com/SnaetWarre/Apolloon24Hr/releases). Native Apolloon reads that feed under **Beheer › Systeem & herstel › Nu controleren**. The first tagged version for this cutover is `native-v6.0.0`. Once a later native version is available, verify that an installed copy finds it, creates a backup, installs it, and reopens the race database.
 
 ## License
 

@@ -8,10 +8,10 @@
 use serde_json::{Value, json};
 use std::cmp::Ordering;
 
-pub const RELEASES_REPO: &str = "SnaetWarre/apolloon-releases";
-pub const RELEASES_PAGE: &str = "https://github.com/SnaetWarre/apolloon-releases/releases";
+pub const RELEASES_REPO: &str = "SnaetWarre/Apolloon24Hr";
+pub const RELEASES_PAGE: &str = "https://github.com/SnaetWarre/Apolloon24Hr/releases";
 const RELEASES_API: &str =
-    "https://api.github.com/repos/SnaetWarre/apolloon-releases/releases?per_page=100";
+    "https://api.github.com/repos/SnaetWarre/Apolloon24Hr/releases?per_page=100";
 pub const CHECK_INTERVAL_SECS: u64 = 6 * 60 * 60;
 pub const FIRST_CHECK_DELAY_SECS: u64 = 10;
 pub const RACE_RUNNING: &str = "De wedstrijd loopt. Installeer de update pas na de wedstrijd.";
@@ -515,7 +515,7 @@ mod tests {
         assert_eq!(compare_versions("4.3", "4.3.0"), Equal);
     }
     fn release() -> Value {
-        json!({"tag_name":"v4.4.0","html_url":"https://github.com/SnaetWarre/apolloon-releases/releases/tag/v4.4.0","published_at":"2026-11-01T10:00:00Z","assets":[
+        json!({"tag_name":"v4.4.0","html_url":"https://github.com/SnaetWarre/Apolloon24Hr/releases/tag/v4.4.0","published_at":"2026-11-01T10:00:00Z","assets":[
             {"name":"Apolloon-4.4.0-arm64.AppImage","browser_download_url":"https://github.com/a/arm.AppImage"},
             {"name":"Apolloon-4.4.0-x86_64.AppImage","browser_download_url":"https://github.com/a/x64.AppImage"},
             {"name":"Apolloon Setup 4.4.0.exe","browser_download_url":"https://github.com/a/setup.exe"},
@@ -563,11 +563,11 @@ mod tests {
     #[test]
     fn helpers_match_the_electron_rules() {
         assert!(is_release_url(
-            "https://github.com/SnaetWarre/apolloon-releases/releases/tag/v1.0.0"
+            "https://github.com/SnaetWarre/Apolloon24Hr/releases/tag/v1.0.0"
         ));
         assert!(!is_release_url("https://github.com/other/repo/"));
         assert!(!is_release_url(
-            "http://github.com/SnaetWarre/apolloon-releases/x"
+            "http://github.com/SnaetWarre/Apolloon24Hr/x"
         ));
         assert_eq!(
             install_outcome(Some(r#"{"version":"4.4.0"}"#), "4.4.0"),
