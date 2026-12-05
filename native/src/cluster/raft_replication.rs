@@ -282,9 +282,9 @@ impl Node {
 
     /// A Timing press on the Timing laptop. It goes to the others while this laptop stores its
     /// own copy, so a slow disk here alone does not hold it up. Confirmed once a majority stored
-    /// it on disk, this laptop counting once its own copy is there. That copy is stored whatever
-    /// the others do while this laptop still leads: a Timing laptop that is cut off goes on alone
-    /// with every press it clocked.
+    /// it on disk, this laptop counting once its own copy is there and it still leads. That copy
+    /// is stored whatever the others do: a Timing laptop that is cut off goes on alone with every
+    /// press it clocked.
     pub(in crate::cluster) fn confirm_kept(
         &self,
         prepared: log::Prepared,
@@ -336,19 +336,20 @@ impl Node {
         let (node, own) = (self.arc(), answers);
         let entry = prepared.entry;
         std::thread::spawn(move || {
-            // Only while this laptop still leads with this press pending: one that stopped
-            // leading may already have voted for a laptop without the press. The raft lock stays
-            // held through the store, so no vote can come in between.
-            let mut st = node.raft.lock().unwrap();
-            let ours = st.role == Role::Leader
-                && st.pending.as_ref().is_some_and(|p| p.entry.id == entry.id);
             let stored_here = {
                 let mut db = node.db.lock().unwrap();
                 let _ = held.send(());
                 #[cfg(test)]
                 std::thread::sleep(*node.slow_disk.lock().unwrap());
-                ours && log::apply_own(&mut db, &entry).is_ok()
+                log::apply_own(&mut db, &entry).is_ok()
             };
+            let mut st = node.raft.lock().unwrap();
+            // The copy counts only if this laptop still leads with this press pending now that
+            // the copy is on disk. A vote for another laptop first makes this one a follower,
+            // which clears `pending`: a laptop that voted before its copy was stored compared the
+            // candidate with a log that lacked the press, and must not count as holding it.
+            let ours = st.role == Role::Leader
+                && st.pending.as_ref().is_some_and(|p| p.entry.id == entry.id);
             if ours {
                 st.pending = None;
                 if stored_here {
@@ -363,7 +364,7 @@ impl Node {
             if stored_here {
                 stored();
             }
-            let _ = own.send((node.host_id.clone(), stored_here));
+            let _ = own.send((node.host_id.clone(), ours && stored_here));
             node.raft_changed.notify_all();
         });
         let _ = holding.recv();

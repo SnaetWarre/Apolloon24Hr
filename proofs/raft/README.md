@@ -131,9 +131,12 @@ leads in the same step as the write. Two places in the Rust did not: the log
 writes in `maintain()`, `add_member`, `welcome_back`, the join and split merge
 routes and the oversize-write path, and the own copy that `confirm_kept`
 stores in a separate thread. `FINDINGS.md` shows how each can lose a
-confirmed lap. Both now take the raft lock, check that the laptop leads, and
-keep the lock until the write is done (`lead_db` in `raft.rs`), as the model
-does.
+confirmed lap. The log writes now take the raft lock, check that the laptop
+leads, and keep the lock until the write is done (`lead_db` in `raft.rs`), as
+the model does. The own copy counts toward the majority only if the laptop
+still leads with the press pending once the copy is on disk. A laptop that
+lost the lead can still store that copy without counting it; the model has no
+step for that, and `FINDINGS.md` explains why it is safe.
 
 Assumed, without proof:
 

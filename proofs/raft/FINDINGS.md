@@ -180,7 +180,9 @@ leads, and only then takes the db lock. The caller keeps both until the write
 is done. A heartbeat from a new leader needs the raft lock, so it cannot make
 the laptop a follower between the check and the write, and the entry gets the
 term the laptop leads. A laptop that does not lead gets nothing and writes
-nothing.
+nothing. `lead_db` never waits for the db lock while it holds the raft lock:
+if the database is busy, it lets go, waits, and checks again. Otherwise a slow
+disk would hold up every raft round.
 
 - `add_member`, which covers `refresh_addresses`, `welcome_back` and the join
   route.
@@ -292,22 +294,28 @@ change.
 
 ### The fix
 
-The own-copy thread now takes the raft lock first, checks that the laptop
-still leads with this press pending, then takes the db lock and stores. It
-keeps the raft lock until the store is done. `handle_vote` holds the raft lock
-for its whole run, so a vote can no longer come between the check and the
-store. A laptop that stopped leading does not store the press and answers that
-it does not hold it, so `confirm_kept` cannot count it. `confirm_kept` then
-returns false and `write` tries again. If the press was stored elsewhere, the
-retry finds its saved answer (`forwarded_result`) and does not run it twice. A
-Timing laptop that is cut off goes on alone as before.
+The own copy is still stored by its own thread without the raft lock, so a
+slow disk on the Timing laptop does not hold up the press. What changed is when
+it counts. Once the copy is on disk, the thread takes the raft lock and checks
+that the laptop still leads with this press pending. Only then does it answer
+that it holds the press. A laptop gives a vote to another only after it became
+a follower, and becoming a follower clears `pending`. So a laptop that voted
+before its copy was stored no longer counts toward the majority, and one that
+votes after the copy is stored compares the candidate with a log that has the
+press. In the trace above, A answers no in step 5, `confirm_kept` returns
+false, and `write` tries again through the new leader. If the press was stored
+there, the retry finds its saved answer (`forwarded_result`) and does not run
+it twice. A Timing laptop that is cut off goes on alone as before.
 
-This is suggested fix 1. It matches the model, where `on_confirm_ok` stores the
-write only while the laptop leads and the write is pending.
-
-While the own copy is stored, the raft lock is now held as well as the db lock.
-Most raft work already needed the db lock, so a slow disk held it up before
-too. The other laptops' answers still reach `confirm_kept` without any lock,
-so a slow disk on the Timing laptop still does not hold up its press
+Suggested fix 1, holding the raft lock through the store, was tried first. CI
+showed the cost: with a 3 s disk stall the press took 3 s, because the rounds
+that carry the press to the others wait for the raft lock
 (`a_slow_disk_on_the_timing_laptop_does_not_hold_up_its_press` in
 `native/src/cluster/tests/timing.rs`).
+
+How this relates to the model: a copy that counts was stored while the laptop
+led with the press pending, as `on_confirm_ok` requires. A laptop that lost the
+lead may still end up with the press in its log without counting it. The model
+has no step for that, so no proof covers it. The extra entry is one the laptop
+itself made as leader of that term, and it can only make the laptop refuse
+votes it could otherwise have given.

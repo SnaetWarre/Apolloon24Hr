@@ -184,18 +184,27 @@ impl Node {
     }
     /// The database for a log write of this laptop's own, only while it leads. The raft lock
     /// stays held until both guards drop, so neither a newer term nor a vote for another laptop
-    /// can come between the check and the write (lock order: raft, then db).
+    /// can come between the check and the write (lock order: raft, then db). It never waits for
+    /// the database while holding the raft lock: a slow disk would hold up every raft round.
     pub(super) fn lead_db(
         &self,
     ) -> Option<(
         std::sync::MutexGuard<'_, State>,
         std::sync::MutexGuard<'_, crate::db::Db>,
     )> {
-        let st = self.raft.lock().unwrap();
-        if st.role != Role::Leader {
-            return None;
+        loop {
+            let st = self.raft.lock().unwrap();
+            if st.role != Role::Leader {
+                return None;
+            }
+            match self.db.try_lock() {
+                Ok(db) => return Some((st, db)),
+                Err(std::sync::TryLockError::WouldBlock) => {}
+                Err(poisoned) => panic!("{poisoned}"),
+            }
+            drop(st);
+            drop(self.db.lock().unwrap());
         }
-        Some((st, self.db.lock().unwrap()))
     }
     pub fn last_contact(&self) -> Option<Instant> {
         self.raft.lock().unwrap().last_contact
