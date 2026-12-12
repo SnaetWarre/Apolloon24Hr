@@ -1342,11 +1342,11 @@ pub(super) fn modal(s: &State) -> Option<El> {
             .padding(16.0)
             .center()
             .fill(p.overlay)
-            .modal(false, close)
             .child(
                 col()
                     .key("confirmation")
                     .role("dialog")
+                    .modal(true, close)
                     .label(title.clone())
                     .w(420.0)
                     .max_w(420.0)

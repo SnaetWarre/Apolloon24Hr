@@ -49,6 +49,8 @@ mod state_wake;
 mod cluster_ui_test;
 #[cfg(test)]
 mod motion_gate_test;
+#[cfg(test)]
+mod modal_ux_tests;
 #[derive(Clone, Copy)]
 enum FilePurpose {
     Import,
@@ -1339,7 +1341,7 @@ fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     if matches!(&event.key, Key::Enter) || matches!(&event.key,Key::Text(v) if v==" ") {
-        timing_page::key_press(s);
+        timing_page::key_press(s, tx);
         return true;
     }
     false

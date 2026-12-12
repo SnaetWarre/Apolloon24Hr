@@ -2,7 +2,7 @@
 //! notes, the registration answers and the last laps. Port of src/components/RunnerProfileModal.tsx
 //! and AvailableHoursPicker.tsx.
 use super::admin_base::{
-    Confirm, ConfirmAction, Kind, Pending, btn, field, fold, overlay, overlay_shadow, pal, pill, runner_label, send, st,
+    Confirm, ConfirmAction, Kind, Pending, backdrop_overlay, btn, field, fold, overlay, overlay_shadow, pal, pill, runner_label, send, st,
     ts,
 };
 use super::*;
@@ -783,7 +783,7 @@ pub(super) fn modal(s: &State) -> El {
         .shadow(16.0, 48.0, overlay_shadow(s))
         .scroll(ScrollSpec { stick_bottom: false })
         .child(body);
-    let base = overlay(s, "profile-overlay", request_close).child(dialog);
+    let base = backdrop_overlay(s, "profile-overlay", dialog, request_close);
     if !f.close_prompt {
         return base;
     }
@@ -832,7 +832,11 @@ pub(super) fn modal(s: &State) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .child(base.inert())
         .child(
-            overlay(s, "profile-close-overlay", back)
-                .child(question.child(row().mt(20.0).gap(8.0).justify_end().child(keep).child(discard).child(ok2))),
+            backdrop_overlay(
+                s,
+                "profile-close-overlay",
+                question.child(row().mt(20.0).gap(8.0).justify_end().child(keep).child(discard).child(ok2)),
+                back,
+            ),
         )
 }

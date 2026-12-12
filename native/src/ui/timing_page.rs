@@ -270,16 +270,39 @@ fn unreachable(s: &mut State) -> bool {
 }
 
 /// Spatie or Enter on this screen: the same press as the button, but never after the finish.
-pub(super) fn key_press(s: &mut State) {
+pub(super) fn key_press(s: &mut State, tx: &Tx) {
     if phase(&s.snapshot["race"]) == "finished" || s.timing_page.dialog.is_some() {
         return;
     }
-    press(s);
+    press(s, tx);
 }
 /// The big button: clock the runner off and start the next, start the first, or resume.
-pub(super) fn press(s: &mut State) {
-    let pressed = s.server_now();
+fn press(s: &mut State, tx: &Tx) {
+    let pressed = pressed_at(s, tx);
     press_at(s, pressed, None);
+}
+/// When the key or click arrived, not when it was handled: a busy frame never lengthens a lap.
+fn pressed_at(s: &State, tx: &Tx) -> i64 {
+    let ago = tx.input_time().map_or(0, |at| at.elapsed().as_millis() as i64);
+    s.server_now() - ago
+}
+/// Space is this screen's timing key, also while one of its buttons has keyboard focus, as in
+/// the reference. A question that is open, a finished race or a blocked laptop leave Space to
+/// the focused button.
+fn space_clocks(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let space = matches!(&event.key, Key::Text(v) if v == " ");
+    if !space
+        || event.mods != rune::Mods::default()
+        || s.timing_page.dialog.is_some()
+        || phase(&s.snapshot["race"]) == "finished"
+        || cluster(s).blocked
+    {
+        return false;
+    }
+    if !tx.key_repeat() {
+        key_press(s, tx);
+    }
+    true
 }
 /// Sends the press that had to wait for another action, with the time it was pressed.
 pub(super) fn send_waiting_press(s: &mut State) {
@@ -358,8 +381,8 @@ fn undo(s: &mut State) {
 pub(super) fn header_actions(s: &State) -> Vec<El> {
     let c = cluster(s);
     vec![
-        off(btn("burgie", "Burgie gepakt", s.dark, burgie), c.blocked, s.dark),
-        off(btn("undo", "Laatste wissel ongedaan maken", s.dark, undo), c.blocked, s.dark),
+        row().on_key(space_clocks).child(off(btn("burgie", "Burgie gepakt", s.dark, burgie), c.blocked, s.dark)),
+        row().on_key(space_clocks).child(off(btn("undo", "Laatste wissel ongedaan maken", s.dark, undo), c.blocked, s.dark)),
     ]
 }
 fn burgie(s: &mut State) {
@@ -367,11 +390,11 @@ fn burgie(s: &mut State) {
         s.send("events.burgieGepakt", json!({}));
     }
 }
-fn start_finish(s: &mut State) {
+fn start_finish(s: &mut State, tx: &mut Tx) {
     if s.busy {
         return;
     }
-    s.timing_page.finish_stop = Some((s.server_now(), s.snapshot["race"]["activeStartedAt"].clone()));
+    s.timing_page.finish_stop = Some((pressed_at(s, tx), s.snapshot["race"]["activeStartedAt"].clone()));
     s.timing_page.dialog = Some(Dialog::Finish(1));
 }
 fn close(s: &mut State) {
@@ -792,14 +815,14 @@ pub(super) fn page(s: &State) -> El {
         key.fill(p.brand)
             .border(1.0, p.brand)
             .hover(oklch_hover(s.dark))
-            .on_press(press)
+            .on_press_tx(|s: &mut State, tx: &mut Tx| press(s, tx))
             .on_key(|s: &mut State, event, tx| {
                 let space = matches!(&event.key, Key::Text(v) if v == " ");
                 if !(event.key == Key::Enter || space) || event.mods != rune::Mods::default() {
                     return false;
                 }
                 if !tx.key_repeat() {
-                    key_press(s);
+                    key_press(s, tx);
                 }
                 true
             })
@@ -1016,7 +1039,7 @@ pub(super) fn page(s: &State) -> El {
         if c.blocked || !can_finish {
             b.disabled(true)
         } else {
-            b.hover(p.stop_wash).on_press(start_finish)
+            b.hover(p.stop_wash).on_press_tx(start_finish)
         }
     };
     let danger = row().justify_end().child(finish_button);
@@ -1029,7 +1052,7 @@ pub(super) fn page(s: &State) -> El {
         .child(hex::label(s, "Laatste rondes", None).mt(22.0))
         .child(log)
         .child(danger.mt(14.0));
-    let workspace = row().items_start().gap(24.0).pb(24.0).child(station).child(aside);
+    let workspace = row().items_start().gap(24.0).pb(24.0).on_key(space_clocks).child(station).child(aside);
     if s.timing_page.dialog.is_some() {
         workspace.inert()
     } else {
@@ -1140,10 +1163,12 @@ pub(super) fn modal(s: &State) -> Option<El> {
             .padding(16.0)
             .center()
             .fill(p.overlay)
-            .modal(false, close)
             .child(
                 col()
-                    .key("timing-dialog")
+                    // The final step is a new question: it mounts afresh and starts on Annuleer.
+                    .key(if matches!(dialog, Dialog::Finish(2)) { "timing-dialog-final" } else { "timing-dialog" })
+                    // A click beside the question or Escape answers Annuleer: never a lap, never a finish.
+                    .modal(true, close)
                     .role("dialog")
                     .label(if finishing { "Race afsluiten" } else { title })
                     .w(420.0)
@@ -1163,6 +1188,9 @@ pub(super) fn modal(s: &State) -> Option<El> {
 fn ts(size: f32, weight: f32) -> rune::TextStyle {
     rune::TextStyle::new(size, weight).features("'tnum' 1")
 }
+
+#[cfg(test)]
+mod ux_tests;
 
 #[cfg(test)]
 mod tests {

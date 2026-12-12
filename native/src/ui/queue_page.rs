@@ -7,6 +7,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 mod tick_cache;
 #[cfg(test)]
+mod ux_tests;
+#[cfg(test)]
 mod tick_cache_tests;
 
 /// Warming up this long is worth a glance; it never blocks anything.
@@ -117,6 +119,13 @@ pub(super) struct Page {
     /// Clicks made while an earlier one is on its way go out in click order, so the board never locks.
     queued: std::collections::VecDeque<(String, Value, Pending)>,
     board_cache: RefCell<tick_cache::BoardCache>,
+    /// Each lane's scroll offset, for scrolling it while a card is held near its top or bottom.
+    lane_scroll: [rune::Live<f32>; 2],
+    /// The last pointer press on a row's button, to drop the second click of a double click: the
+    /// first one moved that row away and slid another under the mouse.
+    last_press: Option<(Instant, [f32; 2])>,
+    /// A runner whose row scrolls into view once it is laid out: just checked in, or moved by key.
+    reveal: Option<String>,
 }
 impl Default for Page {
     fn default() -> Self {
@@ -138,6 +147,9 @@ impl Default for Page {
             available_open: true,
             available_search: TextEdit::new(""),
             queued: Default::default(),
+            lane_scroll: [rune::Live::new(0.0), rune::Live::new(0.0)],
+            last_press: None,
+            reveal: None,
             board_cache: RefCell::default(),
         }
     }
@@ -857,7 +869,7 @@ fn available_now(s: &State) -> El {
                     .py(2.0)
                     .gap(3.0)
                     .on_press(move |s: &mut State| {
-                        s.send("runners.profile", json!({"id":profile_id}))
+                        open_profile(s, &profile_id)
                     })
                     .child(
                         row()
@@ -1058,6 +1070,20 @@ pub(super) fn owns(s: &State, method: &str) -> bool {
     }
     s.queue_page.pending.is_some()
 }
+/// The runner profile, at once when this page already holds the current registrations (also while
+/// another action is on its way); otherwise fetched with them first.
+fn open_profile(s: &mut State, id: &str) {
+    let revision = s.snapshot["revision"].as_i64().unwrap_or(0);
+    if s.queue_page.registrations.is_object()
+        && !s.queue_page.regs_pending
+        && s.queue_page.regs_revision == Some(revision)
+    {
+        s.admin.registrations[id] = s.queue_page.registrations[id].clone();
+        profile::open(s, id);
+    } else {
+        s.send("runners.profile", json!({"id":id}));
+    }
+}
 /// Registrations say who could run this hour; fetched again whenever the data changed.
 pub(super) fn refresh(s: &mut State) {
     if s.busy || !s.connected {
@@ -1091,10 +1117,11 @@ pub(super) fn succeeded(s: &mut State, method: &str, result: &Value) {
     }
     match s.queue_page.pending.take() {
         Some(Pending::CheckIn {
-            id: _,
+            id,
             name,
             keep_open,
         }) => {
+            s.queue_page.reveal = Some(id);
             s.queue_page.filter = TextEdit::new("");
             if keep_open {
                 if let Some(Dialog::Search(search)) = &mut s.queue_page.dialog {
@@ -1112,6 +1139,7 @@ pub(super) fn succeeded(s: &mut State, method: &str, result: &Value) {
                 admin_base::toast(s, format!("{name} toegevoegd."));
                 return;
             }
+            s.queue_page.reveal = result["id"].as_str().map(str::to_owned);
             s.queue_page.filter = TextEdit::new("");
             s.queue_page.dialog = None;
             s.queue_page.toast = Some((format!("{name} staat bij opwarming."), s.server_now()));
@@ -1232,13 +1260,24 @@ fn board(s: &State) -> El {
                     .child(header_right),
             )
             .child(
-                col()
-                    .key(format!("lane-rows-{key}"))
-                    .h(rows_height(s))
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(rows),
+                {
+                    let rows_key = format!("rows-{key}");
+                    let at = s.queue_page.lane_scroll[lane_index(key)].clone();
+                    col()
+                        .key(format!("lane-rows-{key}"))
+                        .h(rows_height(s))
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .on_scroll_offset(move |pos| {
+                            at.set(pos.offset[1]);
+                        })
+                        .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
+                            s.queue_page.rects.insert(rows_key.clone(), rect);
+                            tx.live_only();
+                        })
+                        .child(rows)
+                },
             );
         // The lane is a box only while a runner is dragged over it: that is where it drops.
         if hint.is_some() {
@@ -1396,6 +1435,13 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
         .fill(if next { p.brand_wash } else { rune::Color::TRANSPARENT })
         .border_sides([0.0, 0.0, 1.0, 0.0], p.line)
         .opacity(if dragging { 0.3 } else { 1.0 })
+        .cursor(if dragging { rune::Cursor::Grabbing } else { rune::Cursor::Grab })
+        // KeyboardSensor: the row takes focus; arrows move the runner (see `key_move`).
+        .focusable(true)
+        .on_key({
+            let id = id.clone();
+            move |s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| key_move(s, &id, ev, tx)
+        })
         .child(
             rune::el()
                 .key(format!("queue-handle-{id}"))
@@ -1492,7 +1538,8 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
             .min_w(0.0)
             .py(2.0)
             .gap(3.0)
-            .on_press(move |s: &mut State| s.send("runners.profile", json!({"id":profile_id})))
+            .cursor(rune::Cursor::Pointer)
+            .on_press(move |s: &mut State| open_profile(s, &profile_id))
             // The name and labels are most of the row: a click opens the profile, a drag moves the
             // runner like a drag anywhere else on the row.
             .on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut Tx| drag(s, &drag_id, d, tx))
@@ -1556,7 +1603,11 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
                     Kind::Plain,
                     true,
                 )
-                .on_press(move |s: &mut State| set_status(s, &move_id, to, Pending::Board)),
+                .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                    if !second_click(s, tx) {
+                        set_status(s, &move_id, to, Pending::Board)
+                    }
+                }),
             );
         }
         if status == "ran" {
@@ -1570,7 +1621,10 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
                     Kind::Quiet,
                     true,
                 )
-                .on_press(move |s: &mut State| {
+                .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                    if second_click(s, tx) {
+                        return;
+                    }
                     let method = if hidden {
                         "runners.unhide"
                     } else {
@@ -1586,10 +1640,16 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
 
     let drag_id = id.clone();
     let rect_key = format!("row-{id}");
+    let reveal_id = id.clone();
     let mut wrap = col()
         .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
             s.queue_page.rects.insert(rect_key.clone(), rect);
-            tx.live_only();
+            if s.queue_page.reveal.as_deref() == Some(reveal_id.as_str()) {
+                s.queue_page.reveal = None;
+                tx.scroll_into_view(format!("queue-row-{reveal_id}"));
+            } else {
+                tx.live_only();
+            }
         })
         .child(
             line.on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut Tx| {
@@ -1617,6 +1677,92 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
     wrap
 }
 
+fn lane_index(key: &str) -> usize {
+    usize::from(key == "waiting")
+}
+/// dnd-kit's auto-scroll: a card held near the top or bottom of a lane's rows scrolls that lane,
+/// faster the closer it is, and keeps going while the hand stays still.
+fn edge_scroll(s: &State, at: [f32; 2], tx: &mut Tx) -> bool {
+    const EDGE: f32 = 48.0;
+    const MAX_STEP: f32 = 14.0;
+    for key in ["warming_up", "waiting"] {
+        let Some(r) = s.queue_page.rects.get(&format!("rows-{key}")) else {
+            continue;
+        };
+        if at[0] < r[0] || at[0] >= r[0] + r[2] {
+            continue;
+        }
+        let into_top = r[1] + EDGE - at[1];
+        let into_bottom = at[1] - (r[1] + r[3] - EDGE);
+        let step = if into_top > 0.0 && at[1] >= r[1] - EDGE {
+            -MAX_STEP * (into_top / EDGE).min(1.0)
+        } else if into_bottom > 0.0 && at[1] < r[1] + r[3] + EDGE {
+            MAX_STEP * (into_bottom / EDGE).min(1.0)
+        } else {
+            return false;
+        };
+        let offset = s.queue_page.lane_scroll[lane_index(key)].get();
+        if (step < 0.0 && offset <= 0.0) || step == 0.0 {
+            return false;
+        }
+        tx.scroll_to_instant(format!("lane-rows-{key}"), 0.0, (offset + step).max(0.0));
+        tx.drag_repeat_after(Duration::from_millis(16));
+        return true;
+    }
+    false
+}
+/// Ignores the second click of a double click on a row's button (useSecondClick): within 500 ms
+/// and 8 points of the last. Keys always count.
+fn second_click(s: &mut State, tx: &Tx) -> bool {
+    let Some(p) = tx.press_point() else {
+        return false;
+    };
+    let at = [p.window_x, p.window_y];
+    let now = Instant::now();
+    let second = s.queue_page.last_press.is_some_and(|(t, last)| {
+        now.duration_since(t) < Duration::from_millis(500)
+            && (at[0] - last[0]).abs() <= 8.0
+            && (at[1] - last[1]).abs() <= 8.0
+    });
+    s.queue_page.last_press = Some((now, at));
+    second
+}
+/// The keyboard's drag: ↑/↓ move a waiting runner one place in the queue, → sends a runner on to
+/// the next lane and ← back to Opwarming, as far as the lanes allow.
+fn key_move(s: &mut State, id: &str, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if ev.mods.ctrl || ev.mods.alt || ev.mods.logo || ev.mods.shift {
+        return false;
+    }
+    let Some(me) = runners(s).into_iter().find(|r| st(r, "id") == id) else {
+        return false;
+    };
+    let status = st(me, "status").to_string();
+    let action = match ev.key {
+        rune::Key::Up | rune::Key::Down if status == "waiting" => {
+            let order: Vec<String> = waiting(s).iter().map(|r| st(r, "id").to_string()).collect();
+            let at = order.iter().position(|i| i == id);
+            let to = match (ev.key.clone(), at) {
+                (rune::Key::Up, Some(i)) if i > 0 => Some(i - 1),
+                (rune::Key::Down, Some(i)) if i + 1 < order.len() => Some(i + 1),
+                _ => None,
+            };
+            to.map(|i| Action::Move(id.into(), order[i].clone()))
+        }
+        rune::Key::Right => next_lane(&status)
+            .filter(|to| *to == "waiting")
+            .map(|to| Action::Status(id.into(), to)),
+        rune::Key::Left if can_move(&status, "warming_up") && status != "warming_up" => {
+            Some(Action::Status(id.into(), "warming_up"))
+        }
+        _ => return false,
+    };
+    if let Some(action) = action {
+        s.queue_page.reveal = Some(id.into());
+        run(s, action);
+        tx.focus_when_shown(format!("queue-row-{id}"), true);
+    }
+    true
+}
 fn hit(rect: &[f32; 4], at: [f32; 2]) -> bool {
     at[0] >= rect[0] && at[0] < rect[0] + rect[2] && at[1] >= rect[1] && at[1] < rect[1] + rect[3]
 }
@@ -1661,6 +1807,7 @@ fn drag(s: &mut State, id: &str, d: &mut rune::Drag, tx: &mut Tx) {
             });
         }
         rune::Phase::Move => {
+            let scrolled = s.queue_page.drag.as_ref().is_some_and(|g| g.active) && edge_scroll(s, at, tx);
             let over = target(s, id, at);
             s.queue_page.card_at.set([at[0] - 24.0, at[1] - 26.0]);
             if let Some(g) = &mut s.queue_page.drag {
@@ -1669,7 +1816,7 @@ fn drag(s: &mut State, id: &str, d: &mut rune::Drag, tx: &mut Tx) {
                     g.active = true;
                 }
                 // Only the card moved: it follows the pointer through a live offset.
-                if g.active && !start && g.over == over {
+                if g.active && !start && g.over == over && !scrolled {
                     tx.live_only();
                 }
                 g.over = over;
@@ -1830,7 +1977,9 @@ pub(super) fn modal(s: &State) -> Option<El> {
     Some(layer)
 }
 
-fn overlay(s: &State, key: &str, dismiss: impl Fn(&mut State) + 'static) -> El {
+/// The dimmed backdrop and its dialog. The dialog is the modal, so a click next to it (on the
+/// backdrop) dismisses like Escape does; `dismiss` guards a half-filled form itself.
+fn overlay(s: &State, key: &str, dismiss: impl Fn(&mut State) + 'static, dialog: El) -> El {
     rune::el()
         .key(key.to_string())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -1841,7 +1990,7 @@ fn overlay(s: &State, key: &str, dismiss: impl Fn(&mut State) + 'static) -> El {
         } else {
             rune::oklcha(0.21, 0.006, 285.9, 0.4)
         })
-        .modal(false, dismiss)
+        .child(dialog.modal(true, dismiss))
 }
 fn sheet(s: &State, key: &str, title: &str, max_h: f32) -> El {
     let p = pal(s.dark);
@@ -2025,7 +2174,10 @@ fn call_dialog(s: &State, name: &str, phone: &str) -> El {
                 .color(p.t.ink2)
                 .mt(8.0),
         );
-    overlay(s, "call-overlay", close).child(
+    overlay(
+        s,
+        "call-overlay",
+        close,
         col()
             .key("call-dialog")
             .role("dialog")
@@ -2267,7 +2419,7 @@ fn search_dialog(s: &State, search: &Search) -> El {
         if busy_id.is_none() {
             profile = profile.on_press(move |s: &mut State| {
                 s.queue_page.dialog = None;
-                s.send("runners.profile", json!({"id":profile_id}));
+                open_profile(s, &profile_id);
             });
         } else {
             profile = profile.disabled(true).opacity(0.6);
@@ -2341,7 +2493,10 @@ fn search_dialog(s: &State, search: &Search) -> El {
         );
     }
     body = body.child(list);
-    overlay(s, "search-overlay", close_search).child(
+    overlay(
+        s,
+        "search-overlay",
+        close_search,
         sheet(s, "search-dialog", "Loper zoeken", dialog_max_h(s))
             .scroll(ScrollSpec {
                 stick_bottom: false,
@@ -3001,7 +3156,10 @@ fn add_dialog(s: &State, a: &Add) -> El {
             .child(cancel)
             .child(ok),
     );
-    overlay(s, "add-overlay", request_close).child(
+    overlay(
+        s,
+        "add-overlay",
+        request_close,
         sheet(s, "add-dialog", "Nieuwe loper", dialog_max_h(s))
             .scroll(ScrollSpec {
                 stick_bottom: false,
@@ -3013,7 +3171,10 @@ fn add_dialog(s: &State, a: &Add) -> El {
 fn close_question(s: &State) -> El {
     let p = pal(s.dark);
     let back = |s: &mut State| add_mut(s).confirm_close = false;
-    overlay(s, "add-close-overlay", back).child(
+    overlay(
+        s,
+        "add-close-overlay",
+        back,
         col()
             .key("add-close-dialog")
             .role("dialog")

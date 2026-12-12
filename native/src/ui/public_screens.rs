@@ -2129,12 +2129,12 @@ fn picker(s: &State) -> Option<El> {
             .padding(24.0)
             .center()
             .fill(oklcha(0.0, 0.0, 0.0, 0.5))
-            .modal(true, |s: &mut State| s.public_screens.picking = None)
             .child(
                 col()
                     .key("competition-picker")
                     .role("dialog")
                     .label("Nieuwe competitie")
+                    .modal(true, |s: &mut State| s.public_screens.picking = None)
                     .w_full()
                     .max_w(760.0)
                     .padding(24.0)

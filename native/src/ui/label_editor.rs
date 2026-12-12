@@ -376,14 +376,15 @@ fn color_menu(s: &State) -> El {
         );
     rune::el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .modal(true, |s: &mut State| {
-            let v = s.label_form.color_edit.text.trim().to_string();
-            if v.len() == 7 && rune::color::hex(&v).is_some() {
-                set_color(s, &v);
-            }
-            s.admin.select = None;
-        })
-        .child(card)
+        .child(card.modal(true, close_color))
+}
+/// Escape or a click next to the colour popover keeps a valid typed colour and closes it.
+fn close_color(s: &mut State) {
+    let v = s.label_form.color_edit.text.trim().to_string();
+    if v.len() == 7 && rune::color::hex(&v).is_some() {
+        set_color(s, &v);
+    }
+    s.admin.select = None;
 }
 
 // ---------- The section ----------
