@@ -441,7 +441,7 @@ fn field(s: &State, edit: &TextEdit, key: &str, title: &str, placeholder: &str) 
         .fill(p.surface)
         .color(p.ink)
         .border(1.0, p.t.line2)
-        .focus_visible_within_ring(3.0, 0.0, p.brand.alpha(0.22))
+        .focus_within_ring(3.0, 0.0, p.brand.alpha(0.22))
 }
 /// `.label-pill.label-pill--compact`: 18 high, logo or dot, 11.5px name.
 fn pill(s: &State, l: &Value) -> El {
@@ -532,7 +532,7 @@ pub(super) fn header_actions(s: &State) -> Vec<El> {
         .radius(6.0)
         .fill(if filtering { p.brand_wash } else { p.surface })
         .border(1.0, if filtering { p.brand } else { p.t.line2 })
-        .focus_visible_within_ring(3.0, 0.0, p.brand.alpha(0.22))
+        .focus_within_ring(3.0, 0.0, p.brand.alpha(0.22))
         .child(icon(s, "search", p.t.ink3, 15.0, 1.75))
         .child(
             text_input(
@@ -774,7 +774,7 @@ fn available_now(s: &State) -> El {
         .radius(6.0)
         .fill(p.surface)
         .border(1.0, p.t.line2)
-        .focus_visible_within_ring(3.0, 0.0, p.brand.alpha(0.22))
+        .focus_within_ring(3.0, 0.0, p.brand.alpha(0.22))
         .child(icon(s, "search", p.t.ink3, 14.0, 1.75))
         .child(
             text_input(
@@ -1681,7 +1681,11 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
                 // Only when the row is out of sight: a visible row stays put.
                 let row_key = format!("queue-row-{reveal_id}");
                 match &reveal_lane {
-                    Some(lane) => tx.scroll_center_unless_visible_in(format!("lane-rows-{lane}"), row_key),
+                    Some(lane) => {
+                        // The lane into view on the page first, then the row inside the lane.
+                        tx.scroll_into_view(format!("lane-rows-{lane}"));
+                        tx.scroll_center_unless_visible_in(format!("lane-rows-{lane}"), row_key)
+                    }
                     None => tx.scroll_into_view(row_key),
                 }
             } else {
@@ -1848,11 +1852,13 @@ fn drag(s: &mut State, id: &str, d: &mut rune::Drag, tx: &mut Tx) {
         rune::Phase::Down => {
             let row = s.queue_page.rects.get(&format!("row-{id}")).copied();
             let [x, y, w, _] = row.unwrap_or([at[0] - 24.0, at[1] - 26.0, 420.0, 0.0]);
+            // The card is at most 640 wide: a grab further right on a wide row stays on its edge.
+            let width = w.clamp(280.0, 640.0);
             s.queue_page.drag = Some(DragState {
                 id: id.into(),
                 active: false,
-                grab: [at[0] - x, at[1] - y],
-                width: w,
+                grab: [(at[0] - x).min(width - 24.0), at[1] - y],
+                width,
                 over: None,
             });
         }

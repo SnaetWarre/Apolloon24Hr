@@ -977,7 +977,6 @@ pub(super) fn page(s: &State) -> El {
         upcoming = upcoming.child(
             hex::item(s, i == 0)
                 .key(format!("timing-next-{}", st(r, "id")))
-                .help_when_truncated(st(r, "name").to_string())
                 .child(
                     text(format!("{}", i + 1))
                         .font(ts(14.0, if i == 0 { 600.0 } else { 400.0 }))
@@ -990,6 +989,7 @@ pub(super) fn page(s: &State) -> El {
                         .font(ts(15.0, 450.0))
                         .color(t.text)
                         .truncate()
+                        .help_when_truncated(st(r, "name").to_string())
                         .min_w(0.0)
                         .grow(1.0),
                 )
@@ -1002,11 +1002,13 @@ pub(super) fn page(s: &State) -> El {
     }
     for (i, lap) in recent.iter().enumerate() {
         let mut item = hex::item(s, i == 0)
-            .key(format!("timing-lap-{}", st(lap, "id")))
-            .help_when_truncated(st(lap, "runnerName").to_string());
-        // The newest lap fades in where it lands: no slide, nothing else moves.
+            .key(format!("timing-lap-{}", st(lap, "id")));
+        // The newest lap fades in where it lands: no slide, nothing else moves. It leaves at once
+        // (an undo), so it never lingers over the lap that moves up into its place.
         if i == 0 {
-            item = item.transition(rune::Transition::opacity());
+            let fade = rune::Transition::opacity();
+            let springs = rune::SpringPair::new(fade.springs.enter, rune::Spring::NONE);
+            item = item.transition(fade.springs(springs));
         }
         log = log.child(
             item
@@ -1023,6 +1025,7 @@ pub(super) fn page(s: &State) -> El {
                                 .font(ts(15.0, 450.0))
                                 .color(t.text)
                                 .truncate()
+                                .help_when_truncated(st(lap, "runnerName").to_string())
                                 .min_w(0.0),
                         );
                     if let Some(n) = lap["lapNumber"].as_i64() {

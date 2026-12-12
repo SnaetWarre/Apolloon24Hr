@@ -423,3 +423,46 @@ fn opening_the_add_question_keeps_the_form_mounted() {
     assert_eq!(rt.find("add-layer"), Some(layer));
     assert_eq!(rt.find("add-dialog"), Some(form), "the form stays where it was");
 }
+
+#[test]
+fn the_drop_gap_stays_open_while_the_card_is_over_its_row() {
+    let (mut rt, _db) = start(&[("Anna", "waiting"), ("Bram", "waiting"), ("Cas", "warming_up")]);
+    let (anna, bram) = (id_of(&rt.state, "Anna"), id_of(&rt.state, "Bram"));
+    rt.frame(1.0 / 60.0);
+    let row = rt.state.queue_page.rects[&format!("row-{bram}")];
+    let (x, y) = (row[0] + 30.0, row[1] + row[3] / 2.0);
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    let mut opened = false;
+    for step in 1..=18 {
+        let at = y - 4.0 * step as f32;
+        rt.pointer_move(x, at);
+        // The coordinator's walk: 4 px every 16 ms, a 400 ms pause at each checkpoint.
+        let pause = [3, 8, 13, 18].contains(&step);
+        for _ in 0..if pause { 25 } else { 1 } {
+            rt.frame(1.0 / 60.0);
+        }
+        let over = rt.state.queue_page.drag.as_ref().and_then(|g| g.over.clone());
+        let gap = rt.find(&format!("queue-gap-{anna}")).is_some();
+        if over == Some(Drop::Before(anna.clone())) {
+            opened = true;
+            assert!(gap, "{} px up: over Anna but no gap", 4 * step);
+            if pause {
+                // What is drawn, not only laid out: the gap is there and Anna sits below it.
+                let els = rt.elements();
+                let el = |k: String| els.iter().find(|e| e.key.as_deref() == Some(&k) && !e.exiting).cloned();
+                let g = el(format!("queue-gap-{anna}")).expect("gap drawn");
+                let a = el(format!("queue-row-{anna}")).expect("Anna drawn");
+                assert!(g.rect[3] > 20.0 && g.opacity > 0.9, "{} px up: gap drawn as {:?}", 4 * step, g.rect);
+                assert!((a.rect[1] - a.target[1]).abs() < 0.5 && a.rect[1] >= g.rect[1] + 20.0,
+                    "{} px up: Anna drawn at {:?}, laid out at {:?}, gap {:?}", 4 * step, a.rect, a.target, g.rect);
+            }
+        } else if opened {
+            let a = rt.state.queue_page.rects[&format!("row-{anna}")];
+            assert!(at < a[1], "{} px up: over {over:?} while still on Anna's row {a:?}", 4 * step);
+        }
+    }
+    assert!(opened, "the gap never opened");
+    rt.pointer_up(x, y - 72.0);
+    update(&mut rt, |s| waiting_names(s) == ["Bram", "Anna"] && !s.busy);
+}

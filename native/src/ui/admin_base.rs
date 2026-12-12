@@ -517,13 +517,17 @@ pub(super) fn send(s: &mut State, method: &str, input: Value, pending: Pending) 
         s.admin.pending = Some(pending);
     }
 }
+/// A toast that replaces one the pointer rests on stays paused: no new hover-enter will come.
+fn still_paused(s: &State) -> Option<i64> {
+    s.admin.toast.as_ref().and_then(|t| t.paused).map(|_| s.server_now())
+}
 pub(super) fn toast(s: &mut State, text: impl Into<String>) {
     s.admin.toast = Some(Toast {
         text: text.into(),
         detail: String::new(),
         error: false,
         at: s.server_now(),
-        paused: None,
+        paused: still_paused(s),
     });
 }
 fn toast_error(s: &mut State, text: &str) {
@@ -533,7 +537,7 @@ fn toast_error(s: &mut State, text: &str) {
         detail,
         error: true,
         at: s.server_now(),
-        paused: None,
+        paused: still_paused(s),
     });
 }
 pub(super) fn owns(s: &State) -> bool {
@@ -887,6 +891,34 @@ mod tests {
         assert!(t.paused.is_none(), "leaving resumes it");
         assert!(t.at >= at && t.at - at <= rt.state.server_now() - paused + 1, "by the time it waited");
         assert!(!t.shown(t.at + TOAST_MS), "and it still goes");
+    }
+
+    #[test]
+    fn a_new_toast_under_a_resting_pointer_stays_paused_until_it_leaves() {
+        let mut s = init_with_url("http://127.0.0.1:0".into());
+        s.fixture = true;
+        s.connected = true;
+        s.page = 8;
+        let mut rt = Runtime::new(s, view, (1366.0, 768.0), Env { system_dark: false, scale: 1.0 });
+        rt.update_if(|s, _| {
+            toast(s, "Opgeslagen");
+            true
+        });
+        rt.frame(0.0);
+        let (x, y) = rt.find("admin-toast").expect("the toast shows");
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.update_if(|s, _| {
+            toast(s, "Nog eens opgeslagen");
+            true
+        });
+        rt.frame(2.0 / 60.0);
+        let t = rt.state.admin.toast.as_ref().unwrap();
+        assert_eq!(t.text, "Nog eens opgeslagen");
+        assert!(t.paused.is_some(), "the pointer never left, so the new toast waits too");
+        rt.pointer_move(5.0, 5.0);
+        rt.frame(3.0 / 60.0);
+        assert!(rt.state.admin.toast.as_ref().unwrap().paused.is_none(), "leaving resumes it");
     }
 
     #[test]
