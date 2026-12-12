@@ -15,6 +15,7 @@ mod tick_cache_tests;
 const LONG_WARM_UP_MS: i64 = 10 * 60_000;
 const SEARCH_PAGE: usize = 40;
 const TOAST_MS: i64 = 4_000;
+const REVEAL_MS: i64 = 3_000;
 
 pub(super) fn clocks(s: &State, clock: &mut clock::Sample) {
     clock.value(brussels_moment(s.clock));
@@ -120,12 +121,13 @@ pub(super) struct Page {
     queued: std::collections::VecDeque<(String, Value, Pending)>,
     board_cache: RefCell<tick_cache::BoardCache>,
     /// Each lane's scroll offset, for scrolling it while a card is held near its top or bottom.
-    lane_scroll: [rune::Live<f32>; 2],
+    lane_scroll: [rune::Live<[f32; 2]>; 2],
     /// The last pointer press on a row's button, to drop the second click of a double click: the
     /// first one moved that row away and slid another under the mouse.
     last_press: Option<(Instant, [f32; 2])>,
     /// A runner whose row scrolls into view once it is laid out: just checked in, or moved by key.
-    reveal: Option<String>,
+    /// With when it was asked: a row that doesn't show up within `REVEAL_MS` never scrolls later.
+    reveal: Option<(String, i64)>,
 }
 impl Default for Page {
     fn default() -> Self {
@@ -147,7 +149,7 @@ impl Default for Page {
             available_open: true,
             available_search: TextEdit::new(""),
             queued: Default::default(),
-            lane_scroll: [rune::Live::new(0.0), rune::Live::new(0.0)],
+            lane_scroll: [rune::Live::new([0.0; 2]), rune::Live::new([0.0; 2])],
             last_press: None,
             reveal: None,
             board_cache: RefCell::default(),
@@ -1074,12 +1076,24 @@ pub(super) fn owns(s: &State, method: &str) -> bool {
 /// another action is on its way); otherwise fetched with them first.
 fn open_profile(s: &mut State, id: &str) {
     let revision = s.snapshot["revision"].as_i64().unwrap_or(0);
-    if s.queue_page.registrations.is_object()
+    let fresh = s.queue_page.registrations.is_object()
         && !s.queue_page.regs_pending
-        && s.queue_page.regs_revision == Some(revision)
-    {
-        s.admin.registrations[id] = s.queue_page.registrations[id].clone();
-        profile::open(s, id);
+        && s.queue_page.regs_revision == Some(revision);
+    let history = s.history["scope"] == "full"
+        || (s.history["scope"] == "runner" && s.history["runnerId"] == id);
+    let runner = runners(s).into_iter().find(|r| st(r, "id") == id).cloned();
+    if let (true, Some(runner)) = (fresh, runner) {
+        let registration = s.queue_page.registrations[id].clone();
+        if history {
+            s.admin.registrations[id] = registration;
+            profile::open(s, id);
+        } else {
+            // The lap history isn't here yet: ui.rs opens the profile once it covers this runner.
+            s.admin.registrations[id] = registration.clone();
+            s.pending_profile = Some(id.into());
+            s.pending_profile_data = Some(json!({"runner":runner,"registration":registration}));
+            history_need::publish(s);
+        }
     } else {
         s.send("runners.profile", json!({"id":id}));
     }
@@ -1121,7 +1135,7 @@ pub(super) fn succeeded(s: &mut State, method: &str, result: &Value) {
             name,
             keep_open,
         }) => {
-            s.queue_page.reveal = Some(id);
+            s.queue_page.reveal = Some((id, s.clock));
             s.queue_page.filter = TextEdit::new("");
             if keep_open {
                 if let Some(Dialog::Search(search)) = &mut s.queue_page.dialog {
@@ -1139,7 +1153,7 @@ pub(super) fn succeeded(s: &mut State, method: &str, result: &Value) {
                 admin_base::toast(s, format!("{name} toegevoegd."));
                 return;
             }
-            s.queue_page.reveal = result["id"].as_str().map(str::to_owned);
+            s.queue_page.reveal = result["id"].as_str().map(|id| (id.to_owned(), s.clock));
             s.queue_page.filter = TextEdit::new("");
             s.queue_page.dialog = None;
             s.queue_page.toast = Some((format!("{name} staat bij opwarming."), s.server_now()));
@@ -1150,9 +1164,12 @@ pub(super) fn succeeded(s: &mut State, method: &str, result: &Value) {
 pub(super) fn failed(s: &mut State, method: &str) {
     if method == "runners.registrations" {
         s.queue_page.regs_pending = false;
+        // Fetch again rather than trust the older registrations as current.
+        s.queue_page.regs_revision = None;
         s.error.clear();
         return;
     }
+    s.queue_page.reveal = None;
     match s.queue_page.pending.take() {
         Some(Pending::Added { .. }) => {
             if let Some(Dialog::Add(add)) = &mut s.queue_page.dialog {
@@ -1270,7 +1287,7 @@ fn board(s: &State) -> El {
                             stick_bottom: false,
                         })
                         .on_scroll_offset(move |pos| {
-                            at.set(pos.offset[1]);
+                            at.set([pos.offset[1], pos.max[1]]);
                         })
                         .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
                             s.queue_page.rects.insert(rows_key.clone(), rect);
@@ -1644,7 +1661,12 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
     let mut wrap = col()
         .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
             s.queue_page.rects.insert(rect_key.clone(), rect);
-            if s.queue_page.reveal.as_deref() == Some(reveal_id.as_str()) {
+            // A stale request (the action failed, the row stayed hidden) is dropped, not kept.
+            let clock = s.clock;
+            if s.queue_page.reveal.as_ref().is_some_and(|(_, at)| clock - at > REVEAL_MS) {
+                s.queue_page.reveal = None;
+            }
+            if s.queue_page.reveal.as_ref().is_some_and(|(rid, _)| *rid == reveal_id) {
                 s.queue_page.reveal = None;
                 tx.scroll_into_view(format!("queue-row-{reveal_id}"));
             } else {
@@ -1701,11 +1723,12 @@ fn edge_scroll(s: &State, at: [f32; 2], tx: &mut Tx) -> bool {
         } else {
             return false;
         };
-        let offset = s.queue_page.lane_scroll[lane_index(key)].get();
-        if (step < 0.0 && offset <= 0.0) || step == 0.0 {
+        let [offset, max] = s.queue_page.lane_scroll[lane_index(key)].get();
+        // Nothing left to scroll that way: no repeat, so a still card costs no rebuilds.
+        if (step < 0.0 && offset <= 0.0) || (step > 0.0 && offset >= max) || step == 0.0 {
             return false;
         }
-        tx.scroll_to_instant(format!("lane-rows-{key}"), 0.0, (offset + step).max(0.0));
+        tx.scroll_to_instant(format!("lane-rows-{key}"), 0.0, (offset + step).clamp(0.0, max));
         tx.drag_repeat_after(Duration::from_millis(16));
         return true;
     }
@@ -1724,7 +1747,9 @@ fn second_click(s: &mut State, tx: &Tx) -> bool {
             && (at[0] - last[0]).abs() <= 8.0
             && (at[1] - last[1]).abs() <= 8.0
     });
-    s.queue_page.last_press = Some((now, at));
+    if !second {
+        s.queue_page.last_press = Some((now, at));
+    }
     second
 }
 /// The keyboard's drag: ↑/↓ move a waiting runner one place in the queue, → sends a runner on to
@@ -1733,13 +1758,21 @@ fn key_move(s: &mut State, id: &str, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if ev.mods.ctrl || ev.mods.alt || ev.mods.logo || ev.mods.shift {
         return false;
     }
+    let arrow = matches!(ev.key, rune::Key::Up | rune::Key::Down | rune::Key::Left | rune::Key::Right);
+    // A held key, or a press while the last move is still on its way, would move from a stale
+    // order: swallow it, the operator presses again once the row has moved.
+    if arrow && (tx.key_repeat() || s.queue_page.pending.is_some() || !s.queue_page.queued.is_empty()) {
+        return true;
+    }
     let Some(me) = runners(s).into_iter().find(|r| st(r, "id") == id) else {
         return false;
     };
     let status = st(me, "status").to_string();
     let action = match ev.key {
         rune::Key::Up | rune::Key::Down if status == "waiting" => {
-            let order: Vec<String> = waiting(s).iter().map(|r| st(r, "id").to_string()).collect();
+            // The rows the board shows, so a filter never swaps with a hidden runner.
+            let order: Vec<String> =
+                board_data(s).waiting.iter().map(|r| st(r, "id").to_string()).collect();
             let at = order.iter().position(|i| i == id);
             let to = match (ev.key.clone(), at) {
                 (rune::Key::Up, Some(i)) if i > 0 => Some(i - 1),
@@ -1757,7 +1790,7 @@ fn key_move(s: &mut State, id: &str, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
         _ => return false,
     };
     if let Some(action) = action {
-        s.queue_page.reveal = Some(id.into());
+        s.queue_page.reveal = Some((id.into(), s.clock));
         run(s, action);
         tx.focus_when_shown(format!("queue-row-{id}"), true);
     }

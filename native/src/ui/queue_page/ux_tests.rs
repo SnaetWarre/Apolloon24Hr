@@ -297,9 +297,79 @@ fn holding_a_card_at_the_bottom_of_a_lane_scrolls_it() {
         rt.frame(1.0 / 60.0);
     }
     assert!(
-        rt.state.queue_page.lane_scroll[1].get() > 40.0,
+        rt.state.queue_page.lane_scroll[1].get()[0] > 40.0,
         "the lane did not scroll"
     );
     rt.pointer_up(x, bottom);
     rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn quick_arrow_presses_move_one_place_per_settled_move() {
+    let (mut rt, _db) = start(&[("Fien", "waiting"), ("Gert", "waiting"), ("Kim", "waiting")]);
+    let fien = id_of(&rt.state, "Fien");
+    click(&mut rt, &format!("queue-handle-{fien}"));
+    // The second press comes while the first move is on its way: it would move from the old order.
+    rt.key(rune::Key::Down.into());
+    rt.key(rune::Key::Down.into());
+    update(&mut rt, |s| {
+        s.queue_page.pending.is_none() && s.queue_page.queued.is_empty() && !s.busy
+    });
+    update(&mut rt, |s| waiting_names(s) == ["Gert", "Fien", "Kim"]);
+    rt.key(rune::Key::Down.into());
+    update(&mut rt, |s| {
+        waiting_names(s) == ["Gert", "Kim", "Fien"] && !s.busy
+    });
+}
+
+#[test]
+fn arrows_skip_runners_the_filter_hides() {
+    let (mut rt, _db) = start(&[
+        ("Fien A", "waiting"),
+        ("Gert B", "waiting"),
+        ("Kim A", "waiting"),
+    ]);
+    rt.update_if(|s, _| {
+        s.queue_page.filter = TextEdit::new(" A");
+        true
+    });
+    let kim = id_of(&rt.state, "Kim A");
+    click(&mut rt, &format!("queue-handle-{kim}"));
+    rt.key(rune::Key::Up.into());
+    update(&mut rt, |s| {
+        waiting_names(s) == ["Kim A", "Fien A", "Gert B"] && !s.busy
+    });
+}
+
+#[test]
+fn steady_clicks_slower_than_a_double_click_all_count() {
+    let (mut rt, _db) = start(&[
+        ("Ivo", "warming_up"),
+        ("Jan", "warming_up"),
+        ("Kas", "warming_up"),
+    ]);
+    let first = runners(&rt.state)
+        .into_iter()
+        .find(|r| st(r, "status") == "warming_up")
+        .map(|r| st(r, "id").to_string())
+        .unwrap();
+    let (x, y) = at(&mut rt, &format!("queue-advance-{first}"));
+    // At 0, 300 and 600 ms: the middle one is a double click's second, the last is not.
+    let started = Instant::now();
+    for ms in [0u64, 300, 600] {
+        while started.elapsed() < Duration::from_millis(ms) {
+            rt.update_if(|state, tx| super::super::poll(state, 0.0, tx));
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+    }
+    update(&mut rt, |s| waiting(s).len() == 2 && !s.busy);
+    for _ in 0..20 {
+        rt.update_if(|state, tx| super::super::poll(state, 0.0, tx));
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(waiting(&rt.state).len(), 2);
 }
