@@ -436,8 +436,7 @@ pub(super) fn select_menu(s: &State, key: &str, options: Vec<(String, bool, Choo
         .child(items);
     rune::el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .modal(true, |s: &mut State| s.admin.select = None)
-        .child(list)
+        .child(list.modal(true, |s: &mut State| s.admin.select = None))
 }
 /// `.label-pill` (`--compact` in tables): logo or dot, then the name.
 pub(super) fn pill(s: &State, l: &Value, compact: bool) -> El {
@@ -601,7 +600,7 @@ pub(super) fn failed(s: &mut State) {
 
 // ---------- Overlays: selects, the confirm dialog and the toast ----------
 
-pub(super) fn overlay(s: &State, key: &str, dismiss: impl Fn(&mut State) + 'static) -> El {
+fn backdrop(s: &State, key: &str) -> El {
     rune::el()
         .key(key.to_string())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -617,7 +616,14 @@ pub(super) fn overlay(s: &State, key: &str, dismiss: impl Fn(&mut State) + 'stat
                 s.admin.window_h = rect[3];
             }
         })
-        .modal(false, dismiss)
+}
+pub(super) fn overlay(s: &State, key: &str, dismiss: impl Fn(&mut State) + 'static) -> El {
+    backdrop(s, key).modal(false, dismiss)
+}
+/// [`overlay`] around `sheet` whose dimmed backdrop also dismisses on a click next to the
+/// sheet, as the reference's `ModalDialog closeOnBackdrop` does.
+pub(super) fn backdrop_overlay(s: &State, key: &str, sheet: El, dismiss: impl Fn(&mut State) + 'static) -> El {
+    backdrop(s, key).child(sheet.modal(true, dismiss))
 }
 pub(super) fn overlay_shadow(s: &State) -> rune::Color {
     if s.dark {
@@ -717,19 +723,8 @@ pub(super) fn confirm_dialog(s: &State, c: &Confirm) -> El {
                 .wrap(),
         );
     }
-    overlay(s, "admin-confirm-overlay", |s: &mut State| {
-        s.admin.confirm = None
-    })
-    .child(
-        card.child(
-            row()
-                .mt(20.0)
-                .gap(8.0)
-                .justify_end()
-                .child(cancel)
-                .child(ok),
-        ),
-    )
+    let card = card.child(row().mt(20.0).gap(8.0).justify_end().child(cancel).child(ok));
+    backdrop_overlay(s, "admin-confirm-overlay", card, |s: &mut State| s.admin.confirm = None)
 }
 fn toast_view(s: &State, t: &Toast) -> El {
     let p = pal(s.dark);

@@ -1355,8 +1355,7 @@ pub(super) fn modal(st: &State) -> Option<El> {
             .padding(24.0)
             .center()
             .fill(rune::oklcha(0.21, 0.006, 285.9, 0.4))
-            .modal(false, |st: &mut State| apply_fix(st, None))
-            .child(dialog),
+            .child(dialog.modal(true, |st: &mut State| apply_fix(st, None))),
     )
 }
 
