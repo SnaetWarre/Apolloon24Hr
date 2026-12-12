@@ -24,6 +24,7 @@ mod analysis_page;
 mod admin_system;
 mod chart_axis;
 mod clock;
+mod dialog_motion;
 mod cluster_setup;
 mod group_view;
 mod hex;
@@ -1180,6 +1181,25 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
                 .child(button("error-dismiss", "Sluiten", s.dark, |s| s.error.clear())),
         );
     }
+    // A page's own dialog stays mounted, inert, under the confirmation it opened, so it doesn't
+    // animate in again when the question closes; one keyed parent holds both either way.
+    let below = || {
+        admin_base::modal(s)
+            .or_else(|| laps_panel::modal(s))
+            .or_else(|| timing_page::modal(s))
+            .or_else(|| queue_page::modal(s))
+            .or_else(|| analysis_page::modal(s))
+    };
+    let layers = |below: Option<El>, top: Option<El>| {
+        let mut layer = rune::el().key("modal-layers").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+        let covered = top.is_some();
+        for (el, under) in [(below, covered), (top, false)] {
+            if let Some(el) = el {
+                layer = layer.child(if under { el.inert() } else { el });
+            }
+        }
+        layer
+    };
     let modal = if let Some(modal) = admin_system::modal(s) {
         Some(modal)
     } else if let Some(command) = &s.confirm {
@@ -1213,7 +1233,7 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
         } else {
             String::new()
         };
-        Some(
+        Some(dialog_motion::scrim(
             rune::el()
                 .key("dialog-overlay")
                 .absolute(0.0, 0.0)
@@ -1223,7 +1243,7 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
                 .center()
                 .fill(rune::oklcha(0.21, 0.006, 285.9, 0.4))
                 .modal(false, |s: &mut State| s.confirm = None)
-                .child(
+                .child(dialog_motion::card(
                     col()
                         .key("confirmation")
                         .role("dialog")
@@ -1260,14 +1280,11 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
                                     },
                                 ))
                         }),
-                ),
-        )
+                )),
+        ))
+        .map(|confirm| layers(below(), Some(confirm)))
     } else {
-        admin_base::modal(s)
-            .or_else(|| laps_panel::modal(s))
-            .or_else(|| timing_page::modal(s))
-            .or_else(|| queue_page::modal(s))
-            .or_else(|| analysis_page::modal(s))
+        below().map(|el| layers(Some(el), None))
     };
     content = content.child(
         col()

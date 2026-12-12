@@ -230,6 +230,7 @@ pub(super) fn overview(s: &State) -> El {
                     .font(hex::ts(15.0, 450.0))
                     .color(t.text)
                     .truncate()
+                    .help_when_truncated(lap["runnerName"].as_str().unwrap_or(""))
                     .min_w(0.0),
             );
             if best == Some(ms) {

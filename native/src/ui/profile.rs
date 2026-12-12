@@ -784,8 +784,10 @@ pub(super) fn modal(s: &State) -> El {
         .scroll(ScrollSpec { stick_bottom: false })
         .child(body);
     let base = backdrop_overlay(s, "profile-overlay", dialog, request_close);
+    // One parent whether or not the close question shows, so the profile stays mounted under it.
+    let stack = rune::el().key("profile-layers").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     if !f.close_prompt {
-        return base;
+        return stack.child(base);
     }
     let back = |s: &mut State| form_mut(s).close_prompt = false;
     let mut question = col()
@@ -828,8 +830,7 @@ pub(super) fn modal(s: &State) -> El {
             ok2 = ok2.on_press(save);
         }
     }
-    rune::el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+    stack
         .child(base.inert())
         .child(
             backdrop_overlay(

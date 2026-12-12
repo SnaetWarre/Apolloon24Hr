@@ -10,7 +10,7 @@ const TOAST_MS: i64 = 4_000;
 pub(super) fn clocks(s: &State, clock: &mut clock::Sample) {
     if s.page == 8 {
         if let Some(t) = &s.admin.toast {
-            if !t.error { clock.until(t.at + TOAST_MS); }
+            if !t.error && t.paused.is_none() { clock.until(t.at + TOAST_MS); }
         }
     }
 }
@@ -50,6 +50,27 @@ pub(super) struct Toast {
     pub detail: String,
     pub error: bool,
     pub at: i64,
+    /// When the pointer came to rest on it: its dismiss timer waits until the pointer leaves.
+    pub paused: Option<i64>,
+}
+impl Toast {
+    fn shown(&self, clock: i64) -> bool {
+        self.error || self.paused.is_some() || clock - self.at < TOAST_MS
+    }
+}
+/// The pointer on the toast stops its countdown; leaving resumes it where it stopped.
+fn toast_hover(s: &mut State, inside: bool) {
+    let now = s.server_now();
+    if let Some(t) = &mut s.admin.toast {
+        match (inside, t.paused) {
+            (true, None) => t.paused = Some(now),
+            (false, Some(from)) => {
+                t.at += now - from;
+                t.paused = None;
+            }
+            _ => {}
+        }
+    }
 }
 #[derive(Default)]
 pub(super) struct Admin {
@@ -315,7 +336,7 @@ pub(super) fn btn(
                 .color(ink),
         );
     if !disabled {
-        b = b.hover(hover);
+        b = b.hover(hover).press_brightness(0.94);
         if kind == Kind::Plain && !s.dark {
             b = b.shadow(1.0, 2.0, rune::oklcha(0.21, 0.006, 285.9, 0.05));
         }
@@ -378,7 +399,8 @@ pub(super) fn select(s: &State, key: &str, title: &str, value: &str) -> El {
                 .color(p.ink)
                 .grow(1.0)
                 .min_w(0.0)
-                .truncate(),
+                .truncate()
+                .help_when_truncated(value.to_string()),
         )
         .child(icon(s, "chevronDown", p.ink, 14.0, 2.5))
 }
@@ -436,7 +458,7 @@ pub(super) fn select_menu(s: &State, key: &str, options: Vec<(String, bool, Choo
         .child(items);
     rune::el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .child(list.modal(true, |s: &mut State| s.admin.select = None))
+        .child(list.transition(rune::Transition::opacity()).modal(true, |s: &mut State| s.admin.select = None))
 }
 /// `.label-pill` (`--compact` in tables): logo or dot, then the name.
 pub(super) fn pill(s: &State, l: &Value, compact: bool) -> El {
@@ -467,7 +489,8 @@ pub(super) fn pill(s: &State, l: &Value, compact: bool) -> El {
             .font(ts(if compact { 11.5 } else { 12.0 }, 500.0))
             .color(p.t.ink2)
             .min_w(0.0)
-            .truncate(),
+            .truncate()
+            .help_when_truncated(st(l, "name").to_string()),
     )
 }
 /// `.warning-banner` (`[role=alert]` in the stop colours).
@@ -500,6 +523,7 @@ pub(super) fn toast(s: &mut State, text: impl Into<String>) {
         detail: String::new(),
         error: false,
         at: s.server_now(),
+        paused: None,
     });
 }
 fn toast_error(s: &mut State, text: &str) {
@@ -509,6 +533,7 @@ fn toast_error(s: &mut State, text: &str) {
         detail,
         error: true,
         at: s.server_now(),
+        paused: None,
     });
 }
 pub(super) fn owns(s: &State) -> bool {
@@ -601,7 +626,7 @@ pub(super) fn failed(s: &mut State) {
 // ---------- Overlays: selects, the confirm dialog and the toast ----------
 
 fn backdrop(s: &State, key: &str) -> El {
-    rune::el()
+    let el = rune::el()
         .key(key.to_string())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .padding(16.0)
@@ -615,7 +640,8 @@ fn backdrop(s: &State, key: &str) -> El {
             if (s.admin.window_h - rect[3]).abs() > 0.5 {
                 s.admin.window_h = rect[3];
             }
-        })
+        });
+    super::dialog_motion::scrim(el)
 }
 pub(super) fn overlay(s: &State, key: &str, dismiss: impl Fn(&mut State) + 'static) -> El {
     backdrop(s, key).modal(false, dismiss)
@@ -623,7 +649,7 @@ pub(super) fn overlay(s: &State, key: &str, dismiss: impl Fn(&mut State) + 'stat
 /// [`overlay`] around `sheet` whose dimmed backdrop also dismisses on a click next to the
 /// sheet, as the reference's `ModalDialog closeOnBackdrop` does.
 pub(super) fn backdrop_overlay(s: &State, key: &str, sheet: El, dismiss: impl Fn(&mut State) + 'static) -> El {
-    backdrop(s, key).child(sheet.modal(true, dismiss))
+    backdrop(s, key).child(super::dialog_motion::card(sheet).modal(true, dismiss))
 }
 pub(super) fn overlay_shadow(s: &State) -> rune::Color {
     if s.dark {
@@ -757,6 +783,7 @@ fn toast_view(s: &State, t: &Toast) -> El {
         .fill(p.surface)
         .border(1.0, if t.error { p.t.stop_line } else { p.line })
         .shadow(16.0, 48.0, overlay_shadow(s))
+        .on_hover_change(|s: &mut State, inside, _| toast_hover(s, inside))
         .child(
             rune::el()
                 .size(24.0, 24.0)
@@ -792,37 +819,39 @@ pub(super) fn modal(s: &State) -> Option<El> {
     if s.page != 8 && s.page != 1 {
         return None;
     }
-    if let Some(c) = &s.admin.confirm {
-        return Some(confirm_dialog(s, c));
-    }
-    if s.profile.is_some() {
-        #[cfg(target_arch = "wasm32")]
-        if s.history["scope"] != "full" && !s.profile.as_ref().is_some_and(|f|
-            s.history["scope"] == "runner" && s.history["runnerId"] == f.runner_id()) {
-            return None;
-        }
-        return Some(profile::modal(s));
-    }
-    if s.page != 8 {
-        return None;
-    }
     let mut layers: Vec<El> = Vec::new();
-    if let Some(key) = &s.admin.select {
-        layers.extend(match s.admin_section {
-            1 => admin_runners::select_menu(s, key),
-            3 => label_editor::select_menu(s, key),
-            _ => None,
-        });
+    #[cfg(target_arch = "wasm32")]
+    let profile_loaded = s.history["scope"] == "full" || s.profile.as_ref().is_some_and(|f|
+        s.history["scope"] == "runner" && s.history["runnerId"] == f.runner_id());
+    #[cfg(not(target_arch = "wasm32"))]
+    let profile_loaded = true;
+    if s.profile.is_some() && profile_loaded {
+        // The confirmation opens over the profile, which stays mounted so it doesn't animate in
+        // again when the question closes.
+        let profile = profile::modal(s);
+        layers.push(if s.admin.confirm.is_some() { profile.inert() } else { profile });
     }
-    if let Some(t) = &s.admin.toast
-        && (t.error || s.clock - t.at < TOAST_MS)
-    {
-        layers.push(toast_view(s, t));
+    if let Some(c) = &s.admin.confirm {
+        layers.push(confirm_dialog(s, c));
+    }
+    if s.page == 8 && s.profile.is_none() && layers.is_empty() {
+        if let Some(key) = &s.admin.select {
+            layers.extend(match s.admin_section {
+                1 => admin_runners::select_menu(s, key),
+                3 => label_editor::select_menu(s, key),
+                _ => None,
+            });
+        }
+        if let Some(t) = &s.admin.toast
+            && t.shown(s.clock)
+        {
+            layers.push(toast_view(s, t));
+        }
     }
     if layers.is_empty() {
         return None;
     }
-    let mut layer = rune::el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    let mut layer = rune::el().key("admin-layers").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     for l in layers {
         layer = layer.child(l);
     }
@@ -833,6 +862,32 @@ pub(super) fn modal(s: &State) -> Option<El> {
 mod tests {
     use super::*;
     use rune::{Env, Runtime};
+
+    #[test]
+    fn a_hovered_toast_waits_and_resumes_its_countdown_when_the_pointer_leaves() {
+        let mut s = init_with_url("http://127.0.0.1:0".into());
+        s.fixture = true;
+        s.connected = true;
+        s.page = 8;
+        let mut rt = Runtime::new(s, view, (1366.0, 768.0), Env { system_dark: false, scale: 1.0 });
+        rt.update_if(|s, _| {
+            toast(s, "Opgeslagen");
+            true
+        });
+        rt.frame(0.0);
+        let (x, y) = rt.find("admin-toast").expect("the toast shows");
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        let paused = rt.state.admin.toast.as_ref().and_then(|t| t.paused).expect("hover pauses it");
+        let at = rt.state.admin.toast.as_ref().unwrap().at;
+        assert!(rt.state.admin.toast.as_ref().unwrap().shown(at + TOAST_MS * 10), "still shown while hovered");
+        rt.pointer_move(5.0, 5.0);
+        rt.frame(1.0 / 60.0);
+        let t = rt.state.admin.toast.as_ref().unwrap();
+        assert!(t.paused.is_none(), "leaving resumes it");
+        assert!(t.at >= at && t.at - at <= rt.state.server_now() - paused + 1, "by the time it waited");
+        assert!(!t.shown(t.at + TOAST_MS), "and it still goes");
+    }
 
     #[test]
     fn queue_profile_renders_and_closes_with_or_without_laps() {

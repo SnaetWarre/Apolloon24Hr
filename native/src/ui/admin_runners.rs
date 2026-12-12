@@ -596,6 +596,7 @@ fn runner_row(s: &State, r: &Value, id: &str, last: bool) -> El {
             .w_full()
             .min_w(0.0)
             .hover(p.t.surface2)
+            .press_brightness(0.97)
             .hover_group()
             .on_press(move |s: &mut State| profile::open(s, &open_id))
             .child(

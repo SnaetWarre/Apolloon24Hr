@@ -632,6 +632,7 @@ pub(super) fn modal(s: &State) -> Option<El> {
         .fill(p.surface)
         .border(1.0, p.line)
         .shadow(8.0, 24.0, rune::oklcha(0.0, 0.0, 0.0, if s.dark { 0.5 } else { 0.12 }))
+        .transition(rune::Transition::opacity())
         .modal(true, |s: &mut State| s.analysis_page.export_open = false)
         .child(
             text("Exports bevatten altijd de volledige wedstrijd. De labelfilters op dit scherm tellen niet mee.")

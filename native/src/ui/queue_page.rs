@@ -16,6 +16,8 @@ const LONG_WARM_UP_MS: i64 = 10 * 60_000;
 const SEARCH_PAGE: usize = 40;
 const TOAST_MS: i64 = 4_000;
 const REVEAL_MS: i64 = 3_000;
+/// The toast after Escape let go of a card: nothing moved.
+const CANCELLED: &str = "Verplaatsen geannuleerd";
 
 pub(super) fn clocks(s: &State, clock: &mut clock::Sample) {
     clock.value(brussels_moment(s.clock));
@@ -96,7 +98,10 @@ enum Drop {
 struct DragState {
     id: String,
     active: bool,
+    /// Where the row was grabbed, from its top-left, and how wide it is: the card in hand keeps
+    /// that point under the pointer and the row's width.
     grab: [f32; 2],
+    width: f32,
     over: Option<Drop>,
 }
 pub(super) struct Page {
@@ -349,6 +354,7 @@ fn btn(s: &State, key: impl Into<String>, label: &str, kind: Kind, sm: bool) -> 
         .fill(fill)
         .border(1.0, line)
         .hover(hover)
+        .press_brightness(0.94)
         .child(
             text(label.to_string())
                 .font(rune::TextStyle::new(if sm { 13.0 } else { 13.5 }, 500.0))
@@ -435,7 +441,7 @@ fn field(s: &State, edit: &TextEdit, key: &str, title: &str, placeholder: &str) 
         .fill(p.surface)
         .color(p.ink)
         .border(1.0, p.t.line2)
-        .focus_within_ring(3.0, 0.0, p.brand.alpha(0.22))
+        .focus_visible_within_ring(3.0, 0.0, p.brand.alpha(0.22))
 }
 /// `.label-pill.label-pill--compact`: 18 high, logo or dot, 11.5px name.
 fn pill(s: &State, l: &Value) -> El {
@@ -494,7 +500,8 @@ fn runner_name(s: &State, r: &Value, size: f32, weight: f32) -> El {
             .font(rune::TextStyle::new(size, weight))
             .color(p.ink)
             .min_w(0.0)
-            .truncate(),
+            .truncate()
+            .help_when_truncated(st(r, "name").to_string()),
     )
 }
 /// `.disclosure`: the chevron that turns when the section opens.
@@ -525,7 +532,7 @@ pub(super) fn header_actions(s: &State) -> Vec<El> {
         .radius(6.0)
         .fill(if filtering { p.brand_wash } else { p.surface })
         .border(1.0, if filtering { p.brand } else { p.t.line2 })
-        .focus_within_ring(3.0, 0.0, p.brand.alpha(0.22))
+        .focus_visible_within_ring(3.0, 0.0, p.brand.alpha(0.22))
         .child(icon(s, "search", p.t.ink3, 15.0, 1.75))
         .child(
             text_input(
@@ -767,7 +774,7 @@ fn available_now(s: &State) -> El {
         .radius(6.0)
         .fill(p.surface)
         .border(1.0, p.t.line2)
-        .focus_within_ring(3.0, 0.0, p.brand.alpha(0.22))
+        .focus_visible_within_ring(3.0, 0.0, p.brand.alpha(0.22))
         .child(icon(s, "search", p.t.ink3, 14.0, 1.75))
         .child(
             text_input(
@@ -1475,6 +1482,8 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
     if !next {
         line = line.hover(p.t.surface2);
     }
+    // A press shows at once, before the drag threshold or the click decides what it was.
+    line = line.press(p.ink.alpha(0.04));
     if let Some(pos) = position {
         line = line.child(
             rune::el().w(22.0).center().child(
@@ -1658,7 +1667,8 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
     let drag_id = id.clone();
     let rect_key = format!("row-{id}");
     let reveal_id = id.clone();
-    let mut wrap = col()
+    let reveal_lane = matches!(status, "waiting" | "warming_up").then(|| status.to_string());
+    let wrap = col()
         .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
             s.queue_page.rects.insert(rect_key.clone(), rect);
             // A stale request (the action failed, the row stayed hidden) is dropped, not kept.
@@ -1668,35 +1678,39 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
             }
             if s.queue_page.reveal.as_ref().is_some_and(|(rid, _)| *rid == reveal_id) {
                 s.queue_page.reveal = None;
-                tx.scroll_into_view(format!("queue-row-{reveal_id}"));
+                // Only when the row is out of sight: a visible row stays put.
+                let row_key = format!("queue-row-{reveal_id}");
+                match &reveal_lane {
+                    Some(lane) => tx.scroll_center_unless_visible_in(format!("lane-rows-{lane}"), row_key),
+                    None => tx.scroll_into_view(row_key),
+                }
             } else {
                 tx.live_only();
             }
-        })
-        .child(
-            line.on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut Tx| {
-                drag(s, &drag_id, d, tx)
-            }),
-        );
+        });
+    let line = line.on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut Tx| drag(s, &drag_id, d, tx));
+    // Where the card would land, the rows open a gap with a line and a tag in it, so the rows
+    // around it stay readable. The gap belongs to this row, so the pointer over it keeps the same
+    // target and the gap can't flicker.
     if let Some(before) = edge {
-        let bar = rune::el().h(2.0).w_full().fill(p.brand);
-        let tag = row().px(6.0).radius(4.0).fill(p.brand).child(
-            text("Hier invoegen")
-                .font(rune::TextStyle::new(11.5, 500.0))
-                .color(p.on_brand),
-        );
-        wrap = wrap.child(if before {
-            bar.absolute(0.0, 0.0)
-        } else {
-            bar.pin(Some(0.0), None, Some(0.0), Some(0.0))
-        });
-        wrap = wrap.child(if before {
-            tag.pin(None, Some(-8.0), Some(10.0), None)
-        } else {
-            tag.pin(None, None, Some(10.0), Some(-8.0))
-        });
+        let gap = row()
+            .key(format!("queue-gap-{id}"))
+            .h(24.0)
+            .w_full()
+            .center_y()
+            .gap(8.0)
+            .px(10.0)
+            .child(
+                row().px(6.0).radius(4.0).fill(p.brand).child(
+                    text("Hier invoegen")
+                        .font(rune::TextStyle::new(11.5, 500.0))
+                        .color(p.on_brand),
+                ),
+            )
+            .child(rune::el().h(2.0).grow(1.0).radius(1.0).fill(p.brand));
+        return if before { wrap.child(gap).child(line) } else { wrap.child(line).child(gap) };
     }
-    wrap
+    wrap.child(line)
 }
 
 fn lane_index(key: &str) -> usize {
@@ -1832,18 +1846,21 @@ fn drag(s: &mut State, id: &str, d: &mut rune::Drag, tx: &mut Tx) {
     let at = d.window_point();
     match d.phase {
         rune::Phase::Down => {
+            let row = s.queue_page.rects.get(&format!("row-{id}")).copied();
+            let [x, y, w, _] = row.unwrap_or([at[0] - 24.0, at[1] - 26.0, 420.0, 0.0]);
             s.queue_page.drag = Some(DragState {
                 id: id.into(),
                 active: false,
-                grab: [d.start_x, d.start_y],
+                grab: [at[0] - x, at[1] - y],
+                width: w,
                 over: None,
             });
         }
         rune::Phase::Move => {
             let scrolled = s.queue_page.drag.as_ref().is_some_and(|g| g.active) && edge_scroll(s, at, tx);
             let over = target(s, id, at);
-            s.queue_page.card_at.set([at[0] - 24.0, at[1] - 26.0]);
             if let Some(g) = &mut s.queue_page.drag {
+                s.queue_page.card_at.set([at[0] - g.grab[0], at[1] - g.grab[1]]);
                 let start = !g.active && d.dx.abs().max(d.dy.abs()) > DRAG_START;
                 if start {
                     g.active = true;
@@ -1851,6 +1868,9 @@ fn drag(s: &mut State, id: &str, d: &mut rune::Drag, tx: &mut Tx) {
                 // Only the card moved: it follows the pointer through a live offset.
                 if g.active && !start && g.over == over && !scrolled {
                     tx.live_only();
+                } else if g.active && !start && g.over != over {
+                    // The rows open a gap where the card would land, on a short spring.
+                    tx.animated();
                 }
                 g.over = over;
             }
@@ -1859,6 +1879,9 @@ fn drag(s: &mut State, id: &str, d: &mut rune::Drag, tx: &mut Tx) {
             let Some(g) = s.queue_page.drag.take() else {
                 return;
             };
+            if d.escaped() && g.active {
+                s.queue_page.toast = Some((CANCELLED.into(), s.clock));
+            }
             if d.cancelled() || !g.active {
                 return;
             }
@@ -1888,11 +1911,17 @@ pub(super) fn modal(s: &State) -> Option<El> {
     if let Some(dialog) = &s.queue_page.dialog {
         return Some(match dialog {
             Dialog::Search(search) => search_dialog(s, search),
-            Dialog::Add(add) if add.confirm_close => rune::el()
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .child(add_dialog(s, add).inert())
-                .child(close_question(s)),
-            Dialog::Add(add) => add_dialog(s, add),
+            // One layer either way, so asking "sluiten?" doesn't mount the form again (and replay
+            // its entrance).
+            Dialog::Add(add) => {
+                let form = add_dialog(s, add);
+                let layer = rune::el().key("add-layer").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+                if add.confirm_close {
+                    layer.child(form.inert()).child(close_question(s))
+                } else {
+                    layer.child(form)
+                }
+            }
             Dialog::Call(name, phone) => call_dialog(s, name, phone),
         });
     }
@@ -1913,13 +1942,12 @@ pub(super) fn modal(s: &State) -> Option<El> {
     if let Some(g) = s.queue_page.drag.as_ref().filter(|g| g.active)
         && let Some(r) = runners(s).into_iter().find(|r| st(r, "id") == g.id)
     {
-        let _ = g.grab;
         extra.push(
             row()
                 .key("queue-drag-card")
                 .absolute(0.0, 0.0)
                 .live_offset(&s.queue_page.card_at)
-                .w(420.0)
+                .w(g.width.clamp(280.0, 640.0))
                 .min_h(52.0)
                 .py(6.0)
                 .pl(8.0)
@@ -1985,14 +2013,22 @@ pub(super) fn modal(s: &State) -> Option<El> {
                         rune::oklcha(0.21, 0.006, 285.9, 0.16)
                     },
                 )
-                .child(
+                .child(if message == CANCELLED {
+                    // Nothing happened: no green tick.
+                    rune::el()
+                        .size(24.0, 24.0)
+                        .radius(12.0)
+                        .center()
+                        .fill(p.t.surface2)
+                        .child(icon(s, "close", p.t.ink2, 12.0, 2.25))
+                } else {
                     rune::el()
                         .size(24.0, 24.0)
                         .radius(12.0)
                         .center()
                         .fill(p.t.go)
-                        .child(icon(s, "check", p.on_brand, 14.0, 2.75)),
-                )
+                        .child(icon(s, "check", p.on_brand, 14.0, 2.75))
+                })
                 .child(
                     text(message.clone())
                         .font(rune::TextStyle::new(13.5, 400.0).lh(19.6))
@@ -2013,7 +2049,7 @@ pub(super) fn modal(s: &State) -> Option<El> {
 /// The dimmed backdrop and its dialog. The dialog is the modal, so a click next to it (on the
 /// backdrop) dismisses like Escape does; `dismiss` guards a half-filled form itself.
 fn overlay(s: &State, key: &str, dismiss: impl Fn(&mut State) + 'static, dialog: El) -> El {
-    rune::el()
+    super::dialog_motion::scrim(rune::el())
         .key(key.to_string())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .padding(16.0)
@@ -2023,7 +2059,7 @@ fn overlay(s: &State, key: &str, dismiss: impl Fn(&mut State) + 'static, dialog:
         } else {
             rune::oklcha(0.21, 0.006, 285.9, 0.4)
         })
-        .child(dialog.modal(true, dismiss))
+        .child(super::dialog_motion::card(dialog).modal(true, dismiss))
 }
 fn sheet(s: &State, key: &str, title: &str, max_h: f32) -> El {
     let p = pal(s.dark);

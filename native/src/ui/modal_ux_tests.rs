@@ -189,3 +189,31 @@ fn a_click_next_to_an_open_beheer_select_closes_it() {
     escape(&mut rt);
     assert!(rt.state.admin.select.is_none(), "Escape closes it");
 }
+
+#[test]
+fn escape_closes_only_the_topmost_layer() {
+    let (mut rt, _db, id, _host) = profile();
+    open(&mut rt, &id);
+    let rid = id.clone();
+    rt.update_if(move |s, _| {
+        s.confirm = Some(Command {
+            screen: String::new(),
+            method: "runners.delete".into(),
+            input: json!({"id": rid}),
+        });
+        true
+    });
+    rt.frame(0.2);
+    assert!(rt.find("confirmation").is_some(), "the question shows");
+    assert!(rt.find("profile-dialog").is_some(), "over the profile, which stays open under it");
+    escape(&mut rt);
+    assert!(rt.state.confirm.is_none(), "Escape closes the question");
+    assert!(rt.state.profile.is_some(), "and only the question");
+    rt.frame(0.2);
+    click(&mut rt, "profile-queue-action");
+    assert!(rt.state.admin.confirm.is_some());
+    escape(&mut rt);
+    assert!(rt.state.admin.confirm.is_none() && rt.state.profile.is_some(), "the Beheer question too");
+    escape(&mut rt);
+    assert!(rt.state.profile.is_none(), "the next Escape closes the profile");
+}

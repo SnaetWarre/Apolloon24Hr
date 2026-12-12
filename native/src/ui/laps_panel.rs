@@ -1346,7 +1346,7 @@ pub(super) fn modal(st: &State) -> Option<El> {
                 .disabled(!can_apply),
             ),
     );
-    Some(
+    Some(super::dialog_motion::scrim(
         rune::el()
             .key("lap-picker-overlay")
             .absolute(0.0, 0.0)
@@ -1355,8 +1355,8 @@ pub(super) fn modal(st: &State) -> Option<El> {
             .padding(24.0)
             .center()
             .fill(rune::oklcha(0.21, 0.006, 285.9, 0.4))
-            .child(dialog.modal(true, |st: &mut State| apply_fix(st, None))),
-    )
+            .child(super::dialog_motion::card(dialog).modal(true, |st: &mut State| apply_fix(st, None))),
+    ))
 }
 
 #[cfg(test)]
