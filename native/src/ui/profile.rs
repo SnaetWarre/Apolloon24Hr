@@ -547,7 +547,7 @@ pub(super) fn modal(s: &State) -> El {
     let mut email_row = row().gap(8.0).child(profile_field!(s, f, email, "profile-email", "E-mail").grow(1.0).w(0.0));
     if mail.contains('@') {
         email_row = email_row.child(
-            btn(s, "profile-mail", "Mailen", Kind::Ghost, false, false).on_press_tx(move |_: &mut State, tx: &mut Tx| {
+            btn(s, "profile-mail", "Mailen", Kind::Ghost, false, false).on_press(move |_: &mut State, tx: &mut Tx| {
                 let _ = tx.open_url(&format!("mailto:{mail}"));
             }),
         );

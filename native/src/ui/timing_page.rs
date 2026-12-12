@@ -571,7 +571,7 @@ fn btn(key: &str, value: &str, dark: bool, f: impl Fn(&mut State) + 'static) -> 
         .fill(t.card)
         .border(1.0, p.line2)
         .hover(p.surface2)
-        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+        .on_press(move |s: &mut State, tx: &mut Tx| {
             f(s);
             super::shell::leave_keys_to_timing(tx);
         })
@@ -815,7 +815,7 @@ pub(super) fn page(s: &State) -> El {
         key.fill(p.brand)
             .border(1.0, p.brand)
             .hover(oklch_hover(s.dark))
-            .on_press_tx(|s: &mut State, tx: &mut Tx| press(s, tx))
+            .on_press(|s: &mut State, tx: &mut Tx| press(s, tx))
             .on_key(|s: &mut State, event, tx| {
                 let space = matches!(&event.key, Key::Text(v) if v == " ");
                 if !(event.key == Key::Enter || space) || event.mods != rune::Mods::default() {
@@ -1039,7 +1039,7 @@ pub(super) fn page(s: &State) -> El {
         if c.blocked || !can_finish {
             b.disabled(true)
         } else {
-            b.hover(p.stop_wash).on_press_tx(start_finish)
+            b.hover(p.stop_wash).on_press(start_finish)
         }
     };
     let danger = row().justify_end().child(finish_button);

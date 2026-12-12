@@ -57,7 +57,7 @@ pub(super) fn panel(s: &State) -> El {
     });
     let link = |key: &str, title: &str, glyph: &'static str, page: usize| {
         kit::btn_el(s, key.to_string(), title, Kind::Plain, false, Some(glyph), false)
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+            .on_press(move |s: &mut State, tx: &mut Tx| {
                 tx.instant();
                 s.page = page;
             })

@@ -640,7 +640,7 @@ fn backup_panel(s: &State) -> El {
                 false,
             )
             .role("link")
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| open_server_file(s, &path, tx)),
+            .on_press(move |s: &mut State, tx: &mut Tx| open_server_file(s, &path, tx)),
         );
     }
     out = out.child(actions).child(
@@ -1156,7 +1156,7 @@ fn about_panel(s: &State) -> El {
             Some(if copied { "check" } else { "copy" }),
             false,
         )
-        .on_press_tx(|s: &mut State, tx: &mut Tx| {
+        .on_press(|s: &mut State, tx: &mut Tx| {
             tx.copy(&diagnostics(s));
             s.system.copied_at = Some(s.server_now());
         }),

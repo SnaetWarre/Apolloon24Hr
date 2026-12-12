@@ -84,7 +84,7 @@ pub(super) fn section(s: &State) -> El {
                 .center_y()
                 .child(
                     btn(s, "choose-import", "Bestand kiezen", Kind::Plain, false, false)
-                        .on_press_tx(|s: &mut State, tx: &mut Tx| {
+                        .on_press(|s: &mut State, tx: &mut Tx| {
                             s.admin.import_failed = None;
                             choose_import(s, tx)
                         }),
@@ -215,7 +215,7 @@ fn group_card(s: &State) -> Option<El> {
             .child(copy(s, summary).role("status"))
             .child(
                 row().mt(12.0).child(
-                    btn(s, "preparation-group-open", "Groep maken openen", Kind::Plain, false, false).on_press_tx(
+                    btn(s, "preparation-group-open", "Groep maken openen", Kind::Plain, false, false).on_press(
                         |s: &mut State, tx: &mut Tx| {
                             tx.instant();
                             s.admin_section = 6;

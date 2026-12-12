@@ -431,7 +431,7 @@ pub(super) fn test_section(s: &State, busy: bool) -> El {
             None,
             busy || running || held,
         )
-        .on_press_tx(|s: &mut State, tx: &mut Tx| {
+        .on_press(|s: &mut State, tx: &mut Tx| {
             let race = &s.snapshot["race"];
             let held = race["raceStartedAt"].is_number()
                 && race["raceFinishedAt"].is_null()

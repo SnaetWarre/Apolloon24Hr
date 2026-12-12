@@ -3132,7 +3132,7 @@ fn file_button(k: &Ink, label: &str) -> El {
         .fill(k.card)
         .border(1.0, k.line2)
         .hover(k.surface3)
-        .on_press_tx(|s: &mut State, tx: &mut Tx| super::choose_reference(s, tx))
+        .on_press(|s: &mut State, tx: &mut Tx| super::choose_reference(s, tx))
         .child(t(label, 13.5, 500.0, k.text))
 }
 

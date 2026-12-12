@@ -1106,7 +1106,7 @@ fn admin(s: &State) -> El {
             .mb(-1.0)
             .center_y()
             .border_sides([0.0, 0.0, if on { 2.0 } else { 0.0 }, 0.0], p.ink)
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+            .on_press(move |s: &mut State, tx: &mut Tx| {
                 tx.instant();
                 s.admin_section = i;
                 s.admin.select = None;

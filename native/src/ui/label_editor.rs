@@ -427,7 +427,7 @@ fn image_picker(
     if !loading {
         let t = target.clone();
         choose_btn =
-            choose_btn.on_press_tx(move |s: &mut State, tx: &mut Tx| choose(s, tx, t.clone()));
+            choose_btn.on_press(move |s: &mut State, tx: &mut Tx| choose(s, tx, t.clone()));
     }
     picker = picker.child(choose_btn);
     if image.is_some() {

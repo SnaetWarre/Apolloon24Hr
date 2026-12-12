@@ -40,7 +40,7 @@ fn welcome(s: &State) -> El {
             banner(s, true)
                 .role("status")
                 .child(copy(s, format!("De databank op deze laptop was beschadigd. Apolloon zette ze opzij als {name} en startte leeg. Koppel deze laptop opnieuw aan de groep, of zet een backup terug.")))
-                .child(row().child(btn(s, "welcome-recovery", "Naar Systeem & herstel", Kind::Plain, false, false).on_press_tx(open_admin(6)))),
+                .child(row().child(btn(s, "welcome-recovery", "Naar Systeem & herstel", Kind::Plain, false, false).on_press(open_admin(6)))),
         );
     }
     let first = panel(s)
@@ -55,7 +55,7 @@ fn welcome(s: &State) -> El {
         } else {
             "Importeer hier de inschrijvingen: het Excel-bestand of de CSV-export van het inschrijvingsformulier. De andere laptops koppel je daarna aan deze."
         }))
-        .child(row().child(btn(s, "welcome-import", "Inschrijvingen importeren", Kind::Primary, false, false).on_press_tx(open_admin(0))));
+        .child(row().child(btn(s, "welcome-import", "Inschrijvingen importeren", Kind::Primary, false, false).on_press(open_admin(0))));
     let choices = if linking {
         let mut second = panel(s)
             .gap(12.0)
@@ -101,7 +101,7 @@ fn welcome(s: &State) -> El {
                         true,
                         false,
                     )
-                    .on_press_tx(|s: &mut State, tx: &mut Tx| {
+                    .on_press(|s: &mut State, tx: &mut Tx| {
                         s.system.manual_open = !s.system.manual_open;
                         if s.system.manual_open {
                             tx.focus_when_shown("cluster-url", true);
@@ -142,7 +142,7 @@ fn welcome(s: &State) -> El {
         next = next.child(
             row().gap(8.0).center_y().flex_wrap()
                 .child(copy(s, "Alle laptops gestart? Koppel ze en test de groep in"))
-                .child(btn(s, "welcome-group", "Groep maken", Kind::Plain, true, false).on_press_tx(open_admin(6))),
+                .child(btn(s, "welcome-group", "Groep maken", Kind::Plain, true, false).on_press(open_admin(6))),
         );
     }
     if let Some(url) = s.snapshot["host"]["url"].as_str() {
@@ -268,7 +268,7 @@ pub(super) fn overview(s: &State) -> El {
             .focusable(true)
             .press_on_return()
             .hover(c.surface2)
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+            .on_press(move |s: &mut State, tx: &mut Tx| {
                 tx.instant();
                 s.page = page;
                 s.confirm = None;
@@ -332,7 +332,7 @@ pub(super) fn overview(s: &State) -> El {
                 .focusable(true)
                 .press_on_return()
                 .hover(c.surface2)
-                .on_press_tx(open_admin(6))
+                .on_press(open_admin(6))
                 .child(lead_dot(dot))
                 .child(
                     col()
@@ -365,7 +365,7 @@ pub(super) fn overview(s: &State) -> El {
                 .focusable(true)
                 .press_on_return()
                 .hover(c.surface2)
-                .on_press_tx(open_admin(6))
+                .on_press(open_admin(6))
                 .child(lead_dot(dot))
                 .child(text("Laptops").font(hex::ts(15.0, 450.0)).color(t.text).grow(1.0))
                 .child(
