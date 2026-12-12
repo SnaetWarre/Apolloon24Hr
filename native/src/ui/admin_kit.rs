@@ -145,7 +145,7 @@ pub(super) fn btn_el(
         .fill(fill)
         .border(1.0, line);
     if !disabled {
-        b = b.hover(hover);
+        b = b.hover(hover).press_brightness(0.94);
         if kind == Kind::Plain && !s.dark {
             b = b.shadow(1.0, 2.0, rune::oklcha(0.21, 0.006, 285.9, 0.05));
         }

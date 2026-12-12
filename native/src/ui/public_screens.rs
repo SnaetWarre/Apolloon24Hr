@@ -2120,7 +2120,7 @@ fn picker(s: &State) -> Option<El> {
                 if primary { white() } else { p.ink },
             ))
     };
-    Some(
+    Some(super::dialog_motion::scrim(
         rune::el()
             .key("competition-picker-overlay")
             .absolute(0.0, 0.0)
@@ -2129,7 +2129,7 @@ fn picker(s: &State) -> Option<El> {
             .padding(24.0)
             .center()
             .fill(oklcha(0.0, 0.0, 0.0, 0.5))
-            .child(
+            .child(super::dialog_motion::card(
                 col()
                     .key("competition-picker")
                     .role("dialog")
@@ -2182,8 +2182,8 @@ fn picker(s: &State) -> Option<El> {
                                     }),
                             ),
                     ),
-            ),
-    )
+            )),
+    ))
 }
 
 // ---------------------------------------------------------------- Buitenscherm

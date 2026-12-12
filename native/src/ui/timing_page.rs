@@ -43,6 +43,8 @@ pub(super) struct Page {
     pub(super) dialog: Option<Dialog>,
     clock_main: rune::LiveText,
     clock_fraction: rune::LiveText,
+    /// A key press dims the handoff key for a moment, as a click does, without a view rerun.
+    press_flash: rune::Live<f32>,
     /// The press a question holds: its input, so the lap still ends at the press.
     held: Option<Value>,
     /// "Race beëindigen" stops the clock: the press and the lap it belongs to.
@@ -64,6 +66,7 @@ impl Default for Page {
             dialog: None,
             clock_main: rune::LiveText::new("0:00"),
             clock_fraction: rune::LiveText::new(".0"),
+            press_flash: rune::Live::new(0.0),
             held: None,
             finish_stop: None,
             finish_step_at: None,
@@ -274,8 +277,14 @@ pub(super) fn key_press(s: &mut State, tx: &Tx) {
     if phase(&s.snapshot["race"]) == "finished" || s.timing_page.dialog.is_some() {
         return;
     }
+    // Space and Enter show the press on the key, as a click does; the flash runs on its own.
+    if !cluster(s).blocked && (active_runner(s).is_some() || !waiting(s).is_empty()) {
+        s.timing_page.press_flash.pulse(1.0, 0.0, PRESS_FLASH);
+    }
     press(s, tx);
 }
+/// How long a key press holds the key dimmed before it eases back.
+const PRESS_FLASH: Duration = Duration::from_millis(90);
 /// The big button: clock the runner off and start the next, start the first, or resume.
 fn press(s: &mut State, tx: &Tx) {
     let pressed = pressed_at(s, tx);
@@ -815,6 +824,10 @@ pub(super) fn page(s: &State) -> El {
         key.fill(p.brand)
             .border(1.0, p.brand)
             .hover(oklch_hover(s.dark))
+            .press_brightness(0.9)
+            // A mouse clocks as its button goes down, not ~100 ms later on release. A finger, a
+            // key and a screen reader still press on the click.
+            .press_on_down()
             .on_press(|s: &mut State, tx: &mut Tx| press(s, tx))
             .on_key(|s: &mut State, event, tx| {
                 let space = matches!(&event.key, Key::Text(v) if v == " ");
@@ -827,6 +840,20 @@ pub(super) fn page(s: &State) -> El {
                 true
             })
     };
+    if !handoff_disabled {
+        // The key-press flash: a dim layer over the key, bound live so it never rebuilds.
+        key = key.child(
+            rune::el()
+                .key("handoff-flash")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .radius(12.0)
+                .fill(rune::oklcha(0.0, 0.0, 0.0, 0.16))
+                .opacity(0.0)
+                .live_opacity(s.timing_page.press_flash.smooth(rune::Spring::new(0.08, 0.0)).rest(rune::Spring::new(0.2, 0.0))),
+        );
+    }
     if !finished && !handoff_disabled {
         key = key.child(
             row()
@@ -962,6 +989,7 @@ pub(super) fn page(s: &State) -> El {
                         .font(ts(15.0, 450.0))
                         .color(t.text)
                         .truncate()
+                        .help_when_truncated(st(r, "name").to_string())
                         .min_w(0.0)
                         .grow(1.0),
                 )
@@ -973,9 +1001,17 @@ pub(super) fn page(s: &State) -> El {
         log = log.child(hex::item(s, true).child(body_text("Nog geen rondes geregistreerd", p.ink3)));
     }
     for (i, lap) in recent.iter().enumerate() {
+        let mut item = hex::item(s, i == 0)
+            .key(format!("timing-lap-{}", st(lap, "id")));
+        // The newest lap fades in where it lands: no slide, nothing else moves. It leaves at once
+        // (an undo), so it never lingers over the lap that moves up into its place.
+        if i == 0 {
+            let fade = rune::Transition::opacity();
+            let springs = rune::SpringPair::new(fade.springs.enter, rune::Spring::NONE);
+            item = item.transition(fade.springs(springs));
+        }
         log = log.child(
-            hex::item(s, i == 0)
-                .key(format!("timing-lap-{}", st(lap, "id")))
+            item
                 .child(hex::number(s, st(lap, "runnerNumber"), 14.5, 36.0))
                 .child({
                     // The runner's own lap count, so the table reads like the paper tally.
@@ -989,6 +1025,7 @@ pub(super) fn page(s: &State) -> El {
                                 .font(ts(15.0, 450.0))
                                 .color(t.text)
                                 .truncate()
+                                .help_when_truncated(st(lap, "runnerName").to_string())
                                 .min_w(0.0),
                         );
                     if let Some(n) = lap["lapNumber"].as_i64() {
@@ -1153,7 +1190,7 @@ pub(super) fn modal(s: &State) -> Option<El> {
     } else {
         ok = ok.autofocus();
     }
-    Some(
+    Some(super::dialog_motion::scrim(
         rune::el()
             .key("timing-dialog-overlay")
             .focus_return("handoff")
@@ -1163,7 +1200,7 @@ pub(super) fn modal(s: &State) -> Option<El> {
             .padding(16.0)
             .center()
             .fill(p.overlay)
-            .child(
+            .child(super::dialog_motion::card(
                 col()
                     // The final step is a new question: it mounts afresh and starts on Annuleer.
                     .key(if matches!(dialog, Dialog::Finish(2)) { "timing-dialog-final" } else { "timing-dialog" })
@@ -1180,8 +1217,8 @@ pub(super) fn modal(s: &State) -> Option<El> {
                     .child(text(title).font(ts(16.0, 600.0).lh(20.0)).color(t.text).mb(6.0))
                     .child(body_text(message, p.ink2))
                     .child(row().mt(20.0).gap(8.0).justify_end().child(cancel).child(ok)),
-            ),
-    )
+            )),
+    ))
 }
 
 /// The reference sets tabular numbers on the whole body.

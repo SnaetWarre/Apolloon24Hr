@@ -1333,7 +1333,7 @@ pub(super) fn modal(s: &State) -> Option<El> {
                 .w_full(),
         );
     }
-    Some(
+    Some(super::dialog_motion::scrim(
         rune::el()
             .key("dialog-overlay")
             .absolute(0.0, 0.0)
@@ -1342,7 +1342,7 @@ pub(super) fn modal(s: &State) -> Option<El> {
             .padding(16.0)
             .center()
             .fill(p.overlay)
-            .child(
+            .child(super::dialog_motion::card(
                 col()
                     .key("confirmation")
                     .role("dialog")
@@ -1371,8 +1371,8 @@ pub(super) fn modal(s: &State) -> Option<El> {
                             .child(cancel)
                             .child(ok),
                     ),
-            ),
-    )
+            )),
+    ))
 }
 
 #[cfg(test)]

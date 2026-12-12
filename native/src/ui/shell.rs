@@ -344,6 +344,10 @@ pub(super) fn sidebar(s: &State, traffic_lights_inset: f32, zoom: f32) -> El {
         .center()
         .radius(if collapsed { 8.0 } else { 6.0 })
         .hover(c.surface3)
+        .press_brightness(0.95)
+        .help(toggle_label)
+        .help_keys([if cfg!(target_os = "macos") { rune::HelpKey::cmd() } else { rune::HelpKey::text("Ctrl") }, rune::HelpKey::text("B")])
+        .help_side(if collapsed { rune::Side::Right } else { rune::Side::Bottom })
         .on_press(|s: &mut State, tx: &mut Tx| {
             s.collapsed = !s.collapsed;
             leave_keys_to_timing(tx);
@@ -449,6 +453,7 @@ fn nav_link(s: &State, i: usize, rail: Rail) -> El {
         .center_y()
         .radius(6.0)
         .hover(if s.dark { c.surface2 } else { c.surface3 })
+        .press_brightness(0.95)
         .on_press(move |s: &mut State, tx: &mut Tx| {
             tx.instant();
             s.page = i;
@@ -456,7 +461,8 @@ fn nav_link(s: &State, i: usize, rail: Rail) -> El {
             leave_keys_to_timing(tx);
         });
     if s.collapsed {
-        link = link.w(rail.item_w).h(rail.item_h).radius(8.0).center();
+        // The rail shows only icons: the page's name comes up beside it on hover.
+        link = link.w(rail.item_w).h(rail.item_h).radius(8.0).center().help(PAGES[i]).help_side(rune::Side::Right);
     }
     // On the light window a white pill shows the page, as in Hex's light theme.
     if current {

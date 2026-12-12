@@ -238,3 +238,85 @@ fn undo_and_finish_questions_close_beside_them_and_the_final_step_starts_on_annu
         "The race still runs"
     );
 }
+
+static VIEWS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+fn counted_view(s: &State, cx: &mut rune::Cx<State>) -> El {
+    VIEWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    view(s, cx)
+}
+fn views() -> usize {
+    VIEWS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[test]
+fn a_mouse_clocks_on_down_and_its_release_does_not_answer_the_question() {
+    let (mut rt, db, _host, a, _b) = running();
+    rt.frame(1.0 / 60.0);
+    let (x, y) = rt.find("handoff").expect("handoff key");
+    // The press counts as the button goes down: A ran only a moment, so the guard asks.
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    assert!(matches!(rt.state.timing_page.dialog, Some(Dialog::ShortLap(_))), "Clocked on mouse-down");
+    // The release of that same press lands on the dimmed page: it is not a click beside the question.
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    assert!(matches!(rt.state.timing_page.dialog, Some(Dialog::ShortLap(_))), "The release kept the question open");
+    assert!(rt.state.timing_page.held.is_some());
+    key(&mut rt, rune::Key::Escape);
+    for _ in 0..10 {
+        rt.update_if(|state, tx| poll(state, 0.0, tx));
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(laps(&db), 0, "One press, one question, no lap");
+    assert_eq!(rt.state.snapshot["race"]["activeRunnerId"], a);
+}
+
+#[test]
+fn a_key_press_flashes_the_key_without_another_view_run() {
+    let (rt, _db, _host, _a, _b) = running();
+    let mut rt = Runtime::new(rt.state, counted_view, (1366.0, 768.0), Env { system_dark: true, scale: 1.0 });
+    rt.on_key = Some(on_key);
+    rt.frame(0.0);
+    assert!(rt.find("handoff-flash").is_some());
+    // The flash alone: it dims and eases back on its own, with no view run on the way.
+    let before = views();
+    rt.state.timing_page.press_flash.pulse(1.0, 0.0, PRESS_FLASH);
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(views(), before, "The flash reran the view");
+
+    // Space costs the same view runs with the flash as the press alone does.
+    let before = views();
+    key(&mut rt, space());
+    assert!(matches!(rt.state.timing_page.dialog, Some(Dialog::ShortLap(_))));
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    let with_flash = views() - before;
+    key(&mut rt, rune::Key::Escape);
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    let before = views();
+    rt.update(|s, tx| press(s, tx));
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(with_flash, views() - before, "The flash added view runs to a press");
+}
+
+#[test]
+fn escape_closes_a_question_after_focus_is_dropped() {
+    let (mut rt, _db, _host, _a, _b) = running();
+    click(&mut rt, "undo");
+    assert!(matches!(rt.state.timing_page.dialog, Some(Dialog::Undo { .. })));
+    // Dropping focus (the modal keeps its own trap) still leaves Escape to the question.
+    rt.update(|_, tx| tx.blur());
+    rt.frame(1.0 / 60.0);
+    key(&mut rt, rune::Key::Escape);
+    assert!(rt.state.timing_page.dialog.is_none(), "Escape reached the question");
+    // Escape with no question open clocks nothing.
+    key(&mut rt, rune::Key::Escape);
+    assert!(rt.state.timing_page.dialog.is_none());
+}

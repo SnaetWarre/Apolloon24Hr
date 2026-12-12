@@ -376,7 +376,7 @@ fn color_menu(s: &State) -> El {
         );
     rune::el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .child(card.modal(true, close_color))
+        .child(card.transition(rune::Transition::opacity()).modal(true, close_color))
 }
 /// Escape or a click next to the colour popover keeps a valid typed colour and closes it.
 fn close_color(s: &mut State) {
@@ -591,6 +591,7 @@ fn members_panel(s: &State, l: &Value) -> El {
                             .font(ts(13.0, 400.0))
                             .color(p.ink)
                             .truncate()
+                            .help_when_truncated(runner_label(r))
                             .min_w(0.0),
                     )
                     .child(x),
@@ -668,7 +669,8 @@ fn members_panel(s: &State, l: &Value) -> El {
                                 .font(ts(13.0, 400.0))
                                 .color(p.ink)
                                 .w(224.0)
-                                .truncate(),
+                                .truncate()
+                                .help_when_truncated(runner_label(r)),
                         )
                         .child(
                             text(format!(
