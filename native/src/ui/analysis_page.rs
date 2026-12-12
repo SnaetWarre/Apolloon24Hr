@@ -609,7 +609,7 @@ pub(super) fn modal(s: &State) -> Option<El> {
             .border(1.0, if quiet { Color::TRANSPARENT } else { p.line2 })
             .fill(if quiet { Color::TRANSPARENT } else { p.surface })
             .hover(if quiet { p.surface3 } else { p.surface2 })
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| download(s, tx, file))
+            .on_press(move |s: &mut State, tx: &mut Tx| download(s, tx, file))
             .child(
                 text(label)
                     .font(rune::TextStyle::new(13.0, 500.0).features("'tnum' 1"))

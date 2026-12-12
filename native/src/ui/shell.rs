@@ -344,7 +344,7 @@ pub(super) fn sidebar(s: &State, traffic_lights_inset: f32, zoom: f32) -> El {
         .center()
         .radius(if collapsed { 8.0 } else { 6.0 })
         .hover(c.surface3)
-        .on_press_tx(|s: &mut State, tx: &mut Tx| {
+        .on_press(|s: &mut State, tx: &mut Tx| {
             s.collapsed = !s.collapsed;
             leave_keys_to_timing(tx);
         })
@@ -372,7 +372,7 @@ pub(super) fn sidebar(s: &State, traffic_lights_inset: f32, zoom: f32) -> El {
                     .px(8.0)
                     .center_y()
                     .radius(6.0)
-                    .on_press_tx(|s: &mut State, tx: &mut Tx| {
+                    .on_press(|s: &mut State, tx: &mut Tx| {
                         tx.instant();
                         s.page = 0;
                         s.confirm = None;
@@ -449,7 +449,7 @@ fn nav_link(s: &State, i: usize, rail: Rail) -> El {
         .center_y()
         .radius(6.0)
         .hover(if s.dark { c.surface2 } else { c.surface3 })
-        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+        .on_press(move |s: &mut State, tx: &mut Tx| {
             tx.instant();
             s.page = i;
             s.confirm = None;
@@ -543,7 +543,7 @@ fn footer(s: &State, rail: Rail) -> El {
         card = card.px(8.0).w_full();
     }
     if status.is_some() {
-        card = card.on_press_tx(|s: &mut State, tx: &mut Tx| {
+        card = card.on_press(|s: &mut State, tx: &mut Tx| {
             tx.instant();
             s.page = 8;
             s.confirm = None;
@@ -616,7 +616,7 @@ fn footer(s: &State, rail: Rail) -> El {
                     .focusable(true)
                     .press_on_return()
                     .hover(c.surface3)
-                    .on_press_tx(copy_host(1))
+                    .on_press(copy_host(1))
                     .child(
                         text(if done {
                             "Gekopieerd".to_string()
@@ -749,7 +749,7 @@ pub(super) fn header_actions(s: &State) -> Vec<El> {
                     s.dark,
                 )
                 .label("Adres voor andere laptop kopiëren")
-                .on_press_tx(copy_host(2)),
+                .on_press(copy_host(2)),
             ]
         }
         1 => super::queue_page::header_actions(s),

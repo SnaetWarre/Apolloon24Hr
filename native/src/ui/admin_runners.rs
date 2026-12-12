@@ -482,7 +482,7 @@ pub(super) fn section(s: &State) -> El {
                         .child(h2(s, "Lopers beheren"))
                         .child(copy(s, "Definitief verwijderen kan alleen voor lopers zonder rondes. Gelopen data blijft bewaard voor analyse.")),
                 )
-                .child(btn(s, "new-runner", "Nieuwe loper", Kind::Primary, false, false).on_press_tx(
+                .child(btn(s, "new-runner", "Nieuwe loper", Kind::Primary, false, false).on_press(
                     |s: &mut State, tx: &mut Tx| {
                         queue_page::open_add(s, true);
                         tx.focus_when_shown("add-number", false);

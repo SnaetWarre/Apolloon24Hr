@@ -977,7 +977,7 @@ fn header(s: &State, p: &Pal, middle: El) -> El {
                 .label("Apolloon, terug naar start")
                 .focusable(true)
                 .press_on_return()
-                .on_press_tx(|s: &mut State, tx: &mut Tx| {
+                .on_press(|s: &mut State, tx: &mut Tx| {
                     tx.instant();
                     s.page = 0;
                 })
@@ -2269,7 +2269,7 @@ fn outside(s: &State) -> El {
                 .label("Apolloon, terug naar start")
                 .focusable(true)
                 .press_on_return()
-                .on_press_tx(|s: &mut State, tx: &mut Tx| {
+                .on_press(|s: &mut State, tx: &mut Tx| {
                     tx.instant();
                     s.page = 0;
                 })

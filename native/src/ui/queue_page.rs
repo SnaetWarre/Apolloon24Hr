@@ -556,7 +556,7 @@ pub(super) fn header_actions(s: &State) -> Vec<El> {
                 .center()
                 .radius(4.0)
                 .hover(p.t.surface3)
-                .on_press_tx(|s: &mut State, tx: &mut Tx| {
+                .on_press(|s: &mut State, tx: &mut Tx| {
                     s.queue_page.filter = TextEdit::new("");
                     tx.focus_when_shown("board-filter", false);
                 })
@@ -567,13 +567,13 @@ pub(super) fn header_actions(s: &State) -> Vec<El> {
         search,
         btn(s, "queue-add", "Nieuwe loper", Kind::Plain, false)
             .min_w(110.0)
-            .on_press_tx(|s: &mut State, tx: &mut Tx| {
+            .on_press(|s: &mut State, tx: &mut Tx| {
                 s.queue_page.dialog = Some(Dialog::Add(Box::default()));
                 tx.focus_when_shown("add-number", false);
             }),
         btn(s, "queue-search", "Loper zoeken", Kind::Primary, false)
             .min_w(112.0)
-            .on_press_tx(|s: &mut State, tx: &mut Tx| {
+            .on_press(|s: &mut State, tx: &mut Tx| {
                 s.queue_page.dialog = Some(Dialog::Search(Search::default()));
                 tx.focus_when_shown("search-query", false);
             }),
@@ -1620,7 +1620,7 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
                     Kind::Plain,
                     true,
                 )
-                .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                .on_press(move |s: &mut State, tx: &mut Tx| {
                     if !second_click(s, tx) {
                         set_status(s, &move_id, to, Pending::Board)
                     }
@@ -1638,7 +1638,7 @@ fn runner_row_uncached(s: &State, r: &Value, b: &Board, (dragging, edge): (bool,
                     Kind::Quiet,
                     true,
                 )
-                .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                .on_press(move |s: &mut State, tx: &mut Tx| {
                     if second_click(s, tx) {
                         return;
                     }

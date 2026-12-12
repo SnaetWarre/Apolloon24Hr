@@ -239,7 +239,7 @@ pub(super) fn screen_links(s: &State, url: &str, key: &str) -> El {
                     )
                     .w(190.0)
                     .justify_start()
-                    .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
                         tx.copy(&address);
                         COPIED.with(|c| *c.borrow_mut() = Some((copied_key.clone(), s.clock)));
                     }),
@@ -280,7 +280,7 @@ pub(super) fn panel(s: &State) -> El {
             body = body.child(
                 row().mt(8.0).child(
                     admin_base::btn(s, "readiness-system", "Naar Systeem & herstel", admin_base::Kind::Ghost, true, false)
-                        .on_press_tx(|s: &mut State, tx: &mut Tx| {
+                        .on_press(|s: &mut State, tx: &mut Tx| {
                             tx.instant();
                             s.admin_section = 6;
                         }),

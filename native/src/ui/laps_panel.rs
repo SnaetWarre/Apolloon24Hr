@@ -846,7 +846,7 @@ fn fix_panel(st: &State, r: &Review, selected: Option<&Value>) -> El {
                     .flex_wrap()
                     .child(
                         button("lap-fix-move", "Andere loper", st.dark, |_| {})
-                            .on_press_tx(move |st: &mut State, tx| {
+                            .on_press(move |st: &mut State, tx: &mut Tx| {
                                 open_fix(st, FixKind::Move, &move_id);
                                 tx.focus_when_shown("lap-picker-search", false);
                             })
@@ -854,7 +854,7 @@ fn fix_panel(st: &State, r: &Review, selected: Option<&Value>) -> El {
                     )
                     .child(
                         button("lap-fix-split", "Splitsen", st.dark, |_| {})
-                            .on_press_tx(move |st: &mut State, tx| {
+                            .on_press(move |st: &mut State, tx: &mut Tx| {
                                 open_fix(st, FixKind::Split, &split_id);
                                 tx.focus_when_shown("lap-picker-search", false);
                             })

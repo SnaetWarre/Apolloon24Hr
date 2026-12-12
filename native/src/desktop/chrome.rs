@@ -212,7 +212,7 @@ fn button<S: 'static>(
         .fill(fill)
         .border(1.0, if primary { fill } else { tones.line2 })
         .child(text(label.to_string()).font(tok::LABEL).color(color))
-        .on_press_tx(f)
+        .on_press(f)
 }
 
 fn dialog<S: 'static>(
@@ -329,7 +329,7 @@ fn title_bar<S: 'static>(cx: &Cx<S>, dark: bool, public: bool, home: fn(&mut S))
                             .color(if focused { t.text } else { tok::muted(dark) }),
                     },
                 )
-                .on_press_tx(move |s: &mut S, tx: &mut Tx| {
+                .on_press(move |s: &mut S, tx: &mut Tx| {
                     // A page switch lands at once, as the sidebar's does.
                     tx.instant();
                     home(s)
