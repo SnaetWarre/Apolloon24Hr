@@ -33,29 +33,34 @@ jobs:
           name: release-notes
           path: notes.md
 
-  packages:
-    needs: version
-    uses: ./.github/workflows/native-packages.yml
-    with:
-      version: ${{ needs.version.outputs.number }}
-
   draft:
-    needs: [version, packages]
+    needs: version
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     permissions:
+      actions: read
       contents: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
       RELEASE_VERSION: ${{ needs.version.outputs.number }}
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: apolloon-native-*
-          merge-multiple: true
-      - uses: actions/download-artifact@v8
-        with:
-          name: native-sha256sums
+      # The Build App run on main already built and tested these packages for this commit,
+      # and the version check above makes them identical to a fresh build. Reuse them.
+      - name: Take the packages from the main build of this commit
+        run: |
+          for attempt in $(seq 30); do
+            run=$(gh run list --workflow build.yml --branch main --event push --commit "$GITHUB_SHA" --json databaseId --jq '.[0].databaseId')
+            test -n "$run" && break
+            sleep 20
+          done
+          if [ -z "$run" ]; then
+            echo "::error::No Build App run on main for $GITHUB_SHA. Tag a commit that was pushed to main."
+            exit 1
+          fi
+          gh run watch "$run" --exit-status --interval 30 > /dev/null
+          gh run download "$run" --pattern 'apolloon-native-*' --pattern native-sha256sums --dir build
+          find build -type f -exec mv -t . {} +
       - uses: actions/download-artifact@v8
         with:
           name: release-notes
