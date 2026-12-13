@@ -4,6 +4,14 @@ All notable changes to Apolloon Telsysteem will be documented in this file.
 
 ## [Unreleased]
 
+## [6.4.0]
+
+- Een klik naast een venster sluit het, zoals in de oude app. Heb je in Lopersprofiel of Nieuwe loper iets gewijzigd, dan vraagt Apolloon eerst of het moet bewaren.
+- Vensters verschijnen en verdwijnen met een korte overgang, en Escape sluit telkens één venster.
+- Op Wachtrij blijft de loper die je sleept onder de muis, toont de lijst waar hij terechtkomt, en annuleert Escape het slepen. Een lijst scrolt mee als je een loper naar de rand sleept, en met de pijltjestoetsen verplaats je een loper.
+- Op Timing telt een klik op de grote toets al bij het indrukken, en de spatiebalk klokt ook als een knop bovenaan de focus heeft.
+- Afgekapte namen tonen volledig als je erover beweegt, en de ingeklapte zijbalk toont de naam van elke pagina.
+
 ## [6.3.2]
 
 - Op Wachtrij sleep je een loper nu ook vanaf de naam, en rijen vullen de volledige breedte van hun kolom.
