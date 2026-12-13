@@ -2,9 +2,6 @@ name: Native packages
 
 on:
   workflow_call:
-    inputs:
-      version:
-        type: string
   workflow_dispatch:
 
 permissions:
@@ -57,8 +54,6 @@ jobs:
       # The web app builds in its own target folder beside the desktop app, so both compile at once.
       - name: Build the web app and the desktop app side by side
         shell: bash
-        env:
-          APOLLOON_APP_VERSION: ${{ inputs.version }}
         run: |
           bash native/scripts/prepare-rune.sh
           CARGO_TARGET_DIR=native/target/web bash native/scripts/build-web.sh &
