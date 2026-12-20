@@ -85,6 +85,18 @@ pub fn prepare(bytes: &[u8]) -> Result<Vec<u8>> {
         .map_err(|_| "Logo verkleinen mislukt")?;
     Ok(output.into_inner())
 }
+/// `labels.uploadFile`'s picture as the `labels.uploadImage` input that stores it.
+pub fn upload(input: &serde_json::Value) -> Result<serde_json::Value> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(crate::db::required(input, "dataBase64")?)
+        .map_err(|_| "Geen leesbare afbeelding")?;
+    if bytes.len() > 25 * 1024 * 1024 {
+        return Err("Het bestand is te groot (maximaal 25 MB).".into());
+    }
+    let png = prepare(&bytes)?;
+    Ok(serde_json::json!({"mime":"image/png","dataBase64":base64::engine::general_purpose::STANDARD.encode(png)}))
+}
 #[cfg(test)]
 mod tests {
     use super::*;

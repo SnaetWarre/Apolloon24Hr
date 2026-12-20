@@ -480,6 +480,15 @@ async fn clock() -> impl axum::response::IntoResponse {
     )
 }
 async fn action(host: Host, method: String, input: Value, origin: String) -> Result<Value> {
+    // A photo takes seconds to decode: shrink it to the stored PNG before the database lock.
+    let (method, input) = if method == "labels.uploadFile" {
+        let input = tokio::task::spawn_blocking(move || crate::logo::upload(&input))
+            .await
+            .map_err(|e| e.to_string())??;
+        ("labels.uploadImage".to_owned(), input)
+    } else {
+        (method, input)
+    };
     tokio::task::spawn_blocking(move || match method.as_str() {
         "activity.list" | "activity.older" => {
             let db = host.db.lock().unwrap();
@@ -1352,5 +1361,84 @@ mod read_cache_tests {
         let plain = app.oneshot(request("identity")).await.unwrap();
         assert!(plain.headers().get(header::CONTENT_ENCODING).is_none());
         assert!(body(plain).await["revision"].is_i64());
+    }
+}
+
+#[cfg(test)]
+mod logo_upload_bench {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn photo(width: u32, height: u32) -> Vec<u8> {
+        let mut rgb = image::RgbImage::new(width, height);
+        let mut seed: u32 = 0x9e37_79b9;
+        for (x, y, p) in rgb.enumerate_pixels_mut() {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            p.0 = [(x / 8) as u8 ^ (seed as u8 & 15), (y / 8) as u8, (seed >> 8) as u8];
+        }
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(rgb)
+            .write_to(&mut bytes, image::ImageFormat::Jpeg)
+            .unwrap();
+        bytes.into_inner()
+    }
+
+    #[test]
+    #[ignore = "logo upload lock-hold measurement"]
+    fn logo_upload_lock_hold() {
+        use base64::Engine;
+        let jpeg = photo(6000, 4000);
+        assert!(jpeg.len() < 25 * 1024 * 1024);
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&jpeg);
+        let db = Arc::new(Mutex::new(Db::open(std::path::Path::new(":memory:")).unwrap()));
+        let host = Host::with_cluster(db.clone(), 5173, None);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        for round in 0..3 {
+            let upload = {
+                let host = host.clone();
+                let input = json!({"dataBase64": encoded});
+                let handle = runtime.handle().clone();
+                std::thread::spawn(move || {
+                    let start = Instant::now();
+                    let result = handle.block_on(action(host, "labels.uploadFile".into(), input, "Beheer".into()));
+                    (result, start.elapsed())
+                })
+            };
+            // A Timing press that arrives during the upload waits for the database lock.
+            let mut waits = Vec::new();
+            loop {
+                let start = Instant::now();
+                drop(db.lock().unwrap());
+                waits.push(start.elapsed());
+                if upload.is_finished() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            let (result, total) = upload.join().unwrap();
+            assert!(result.unwrap()["imageUrl"].is_string());
+            println!(
+                "round {round}: {} kB JPEG 6000x4000, upload {:.0} ms, longest press wait {:.1} ms",
+                jpeg.len() / 1024,
+                total.as_secs_f64() * 1e3,
+                waits.iter().max().unwrap().as_secs_f64() * 1e3
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_uploaded_file_is_stored_as_the_same_logo_and_activity() {
+        use base64::Engine;
+        let db = Arc::new(Mutex::new(Db::open(std::path::Path::new(":memory:")).unwrap()));
+        let host = Host::with_cluster(db.clone(), 5173, None);
+        let input = json!({"dataBase64": base64::engine::general_purpose::STANDARD.encode(photo(800, 400))});
+        let expected = db.lock().unwrap().label_mutation("labels.uploadFile", &input).unwrap();
+        let result = action(host.clone(), "labels.uploadFile".into(), input, "Beheer".into()).await.unwrap();
+        assert_eq!(result, expected);
+        assert_eq!(db.lock().unwrap().one("SELECT summary FROM activity_log", &[]).unwrap()["summary"], "Logo opgeladen");
+        let error = action(host, "labels.uploadFile".into(), json!({"dataBase64":"bm90IGFuIGltYWdl"}), "Beheer".into()).await.unwrap_err();
+        assert!(error.starts_with("Geen leesbare afbeelding"), "{error}");
     }
 }
