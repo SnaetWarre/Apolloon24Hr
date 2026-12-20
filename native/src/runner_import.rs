@@ -344,19 +344,24 @@ fn rows(method: &str, input: &Value) -> Result<(Vec<String>, Vec<Vec<String>>)> 
     Ok((headers, records))
 }
 #[cfg(not(target_arch = "wasm32"))]
+const IMPORT_RUNNERS: &str = "SELECT id,name,runner_number,registration_json FROM runners";
+/// A runner row with its parsed registration answers.
+#[cfg(not(target_arch = "wasm32"))]
+fn import_runner(row: Value) -> (Value, Value) {
+    let profile = serde_json::from_str(text(&row["registration_json"])).unwrap_or(Value::Null);
+    (row, profile)
+}
+#[cfg(not(target_arch = "wasm32"))]
 impl Db {
     fn import_upsert(
         &self,
         mut input: Value,
         earlier: &HashSet<String>,
+        all: &[(Value, Value)],
     ) -> Result<(bool, String, bool)> {
         let number = text(&input["runnerNumber"]).to_owned();
         let name = text(&input["name"]).to_owned();
-        let all = self.rows(
-            "SELECT id,name,runner_number,registration_json FROM runners ORDER BY rowid",
-            &[],
-        )?;
-        let holder = all.iter().find(|r| r["runner_number"] == number);
+        let holder = all.iter().map(|(r, _)| r).find(|r| r["runner_number"] == number);
         let is_form = input.get("registration").is_some();
         let existing = if is_form {
             let email = text(&input["registration"]["email"]);
@@ -364,32 +369,20 @@ impl Db {
                 && email
                     .split('@')
                     .all(|s| !s.is_empty() && !s.chars().any(char::is_whitespace));
-            let profiles = all
-                .iter()
-                .map(|r| {
-                    (
-                        r,
-                        serde_json::from_str::<Value>(text(&r["registration_json"]))
-                            .unwrap_or(Value::Null),
-                    )
-                })
-                .collect::<Vec<_>>();
-            profiles
-                .iter()
+            all.iter()
                 .find(|(r, p)| {
                     usable
                         && text(&p["email"]).to_lowercase() == email.to_lowercase()
                         && canonical(text(&r["name"])) == canonical(&name)
                 })
-                .map(|(r, _)| *r)
+                .map(|(r, _)| r)
                 .or_else(|| {
-                    profiles
-                        .iter()
+                    all.iter()
                         .find(|(_, p)| {
                             !text(&input["registration"]["submittedAt"]).is_empty()
                                 && p["submittedAt"] == input["registration"]["submittedAt"]
                         })
-                        .map(|(r, _)| *r)
+                        .map(|(r, _)| r)
                 })
                 .or_else(|| holder.filter(|r| r["name"] == name))
         } else {
@@ -399,7 +392,7 @@ impl Db {
                         || (r["registration_json"].is_null() && !earlier.contains(text(&r["id"])))
                 })
                 .or_else(|| {
-                    all.iter().find(|r| {
+                    all.iter().map(|(r, _)| r).find(|r| {
                         r["name"] == name
                             && r["registration_json"].is_null()
                             && !earlier.contains(text(&r["id"]))
@@ -449,6 +442,12 @@ impl Db {
         let mut errors = Vec::new();
         let mut earlier = HashSet::new();
         let mut number_rows = HashMap::new();
+        // Read once: each row below changes at most the runner it returns.
+        let mut all = self
+            .rows(&format!("{IMPORT_RUNNERS} ORDER BY rowid"), &[])?
+            .into_iter()
+            .map(import_runner)
+            .collect::<Vec<_>>();
         for (index, values) in records.iter().enumerate() {
             let row_number = index + 2;
             let row = headers
@@ -537,11 +536,18 @@ impl Db {
                 .execute_batch("SAVEPOINT import_row")
                 .map_err(crate::db::err)?;
             let recorded = self.capture.borrow().as_ref().map(|c| c.statements.len());
-            match self.import_upsert(input, &earlier) {
+            match self.import_upsert(input, &earlier, &all) {
                 Ok((created, rid, taken)) => {
                     self.conn
                         .execute_batch("RELEASE import_row")
                         .map_err(crate::db::err)?;
+                    let runner = import_runner(
+                        self.one(&format!("{IMPORT_RUNNERS} WHERE id=?"), &[json!(rid)])?,
+                    );
+                    match all.iter_mut().find(|(r, _)| r["id"] == runner.0["id"]) {
+                        Some(known) => *known = runner,
+                        None => all.push(runner),
+                    }
                     let k = if created { "created" } else { "updated" };
                     summary[k] = json!(summary[k].as_u64().unwrap() + 1);
                     earlier.insert(rid);
@@ -719,6 +725,27 @@ mod tests {
                 .unwrap()["historicalAvgMs"],
             80000
         );
+    }
+    #[test]
+    fn later_rows_see_runners_that_earlier_rows_of_the_same_file_wrote() {
+        let mut db = db();
+        let form = format!(
+            "{}\n01/10/2026 10:00:00,club@example.be,Zoë Peeters,0499,1ste bach,Vrouw,12,22-23u",
+            answer("01/10/2026 10:00:00", "Zoë Peeters")
+        );
+        let summary = import(&mut db, &form);
+        assert_eq!((summary["created"].clone(), summary["updated"].clone()), (json!(1), json!(1)));
+        assert_eq!(db.runners().unwrap().len(), 1);
+        let summary = import(&mut db, "nummer,naam\n5,Eerste\n5,Tweede\n6,\n5,Eerste\n7,Tweede");
+        assert_eq!(summary["created"], 3);
+        assert_eq!(summary["updated"], 1);
+        assert_eq!(summary["skipped"], 1);
+        let numbers = |name: &str| {
+            db.runners().unwrap().iter().filter(|r| r["name"] == name).map(|r| r["runnerNumber"].clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(numbers("Eerste"), [json!("5")]);
+        assert_eq!(numbers("Tweede").len(), 2);
+        assert!(numbers("Tweede").contains(&Value::Null) && numbers("Tweede").contains(&json!("7")));
     }
     #[test]
     fn optional_plain_fields_preserve_live_queue_and_labels_and_report_bad_rows() {
