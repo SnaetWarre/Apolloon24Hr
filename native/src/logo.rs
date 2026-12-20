@@ -94,7 +94,12 @@ pub fn upload(input: &serde_json::Value) -> Result<serde_json::Value> {
     if bytes.len() > 25 * 1024 * 1024 {
         return Err("Het bestand is te groot (maximaal 25 MB).".into());
     }
-    let png = prepare(&bytes)?;
+    // Uploads no longer queue behind the database lock, so they queue behind each other here.
+    static DECODING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let png = {
+        let _one_at_a_time = DECODING.lock().unwrap_or_else(|e| e.into_inner());
+        prepare(&bytes)?
+    };
     Ok(serde_json::json!({"mime":"image/png","dataBase64":base64::engine::general_purpose::STANDARD.encode(png)}))
 }
 #[cfg(test)]

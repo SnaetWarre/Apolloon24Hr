@@ -1434,9 +1434,12 @@ mod logo_upload_bench {
         let db = Arc::new(Mutex::new(Db::open(std::path::Path::new(":memory:")).unwrap()));
         let host = Host::with_cluster(db.clone(), 5173, None);
         let input = json!({"dataBase64": base64::engine::general_purpose::STANDARD.encode(photo(800, 400))});
-        let expected = db.lock().unwrap().label_mutation("labels.uploadFile", &input).unwrap();
+        let old = Db::open(std::path::Path::new(":memory:")).unwrap();
+        let expected = old.label_mutation("labels.uploadFile", &input).unwrap();
         let result = action(host.clone(), "labels.uploadFile".into(), input, "Beheer".into()).await.unwrap();
         assert_eq!(result, expected);
+        let stored = "SELECT mime,data_base64 FROM label_images";
+        assert_eq!(db.lock().unwrap().one(stored, &[]).unwrap(), old.one(stored, &[]).unwrap());
         assert_eq!(db.lock().unwrap().one("SELECT summary FROM activity_log", &[]).unwrap()["summary"], "Logo opgeladen");
         let error = action(host, "labels.uploadFile".into(), json!({"dataBase64":"bm90IGFuIGltYWdl"}), "Beheer".into()).await.unwrap_err();
         assert!(error.starts_with("Geen leesbare afbeelding"), "{error}");
