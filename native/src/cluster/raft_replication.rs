@@ -308,9 +308,10 @@ impl Node {
             for lap in log::handoff_laps(std::slice::from_ref(&prepared.entry)) {
                 crate::latency::emit("replica_send", &lap, Some(&lap));
             }
-            // Each laptop gets it at once, also one this leader has not heard back from about
-            // the last write yet: one that holds everything before the press stores it, one
-            // that does not refuses it, and the usual rounds bring it there.
+            // Each laptop that answered lately gets it at once, also one this leader has not
+            // heard back from about the last write yet: one that holds everything before the
+            // press stores it, one that does not refuses it, and the usual rounds bring it there.
+            // Not a laptop due for a full copy: that copy could come without the press.
             for member in self.others() {
                 let request = self.append_request(
                     &st,
@@ -321,7 +322,11 @@ impl Node {
                     vec![prepared.entry.clone()],
                     false,
                 );
-                if !prepared.voters.contains(&member.host_id) {
+                let answered = st.progress.get(&member.host_id).is_some_and(|p| {
+                    !p.needs_resync
+                        && p.last_ack.is_some_and(|at| at.elapsed() < self.cfg.election_timeout)
+                });
+                if !prepared.voters.contains(&member.host_id) || !answered {
                     continue;
                 }
                 let (node, answers) = (self.arc(), answers.clone());
@@ -397,8 +402,8 @@ impl Node {
         here == Some(true) && self.wait_for_commit_until(seq, deadline)
     }
 
-    /// Sends a kept press to a laptop that holds everything before it, and answers whether that
-    /// laptop stored it.
+    /// Sends a kept press to a laptop, and answers whether that laptop stored it; one that lacks
+    /// what came before it refuses it.
     fn send_kept(
         &self,
         member: &Member,

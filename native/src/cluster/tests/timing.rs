@@ -294,6 +294,13 @@ fn a_slow_disk_does_not_hold_up_a_press_right_after_the_last_one() {
         .isolated
         .store(false, std::sync::atomic::Ordering::Relaxed);
     *a.node.slow_disk.lock().unwrap() = Duration::from_secs(3);
+    let lost_track = a.status()["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["self"] == false)
+        .all(|m| m["caughtUp"] == false);
+    assert!(lost_track, "a sign of life came before the press");
     let pressed = Instant::now();
     press(&a, "race.handoff").unwrap();
     let took = pressed.elapsed();
