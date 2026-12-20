@@ -766,6 +766,15 @@ fn handle_smtp_connection(
                 .trim_start_matches('<')
                 .trim_end_matches('>')
                 .to_string();
+            // Gmail's answers for a full inbox and for an address that does not exist.
+            if addr.starts_with("vol@") {
+                let _ = stream.write_all(b"552-5.2.2 The email account that you tried to reach is over quota.\r\n552 5.2.2 https://support.google.com/mail/?p=OverQuotaPerm a640c23a62f3a-ab7d0c9b4d1si - gsmtp\r\n");
+                continue;
+            }
+            if addr.starts_with("weg@") {
+                let _ = stream.write_all(b"550-5.1.1 The email account that you tried to reach does not exist.\r\n550 5.1.1 https://support.google.com/mail/?p=NoSuchUser 5b1f17b1804b1-43cfe4535sm1 - gsmtp\r\n");
+                continue;
+            }
             rcpt_to.push(addr);
             let _ = stream.write_all(b"250 OK\r\n");
         } else if upper == "DATA" {
@@ -1031,4 +1040,32 @@ fn wrapped_manifest_excel_remake_matches_leading_zeroes() {
     assert_eq!(remade.cards.len(), 1);
     assert_eq!(remade.cards[0].card.runner_id, "original");
     assert_eq!(remade.cards[0].sent_at, Some(123));
+}
+
+#[test]
+fn wrapped_mail_one_full_or_unknown_inbox_does_not_stop_the_batch() {
+    let mail = FakeGmail::start(usize::MAX);
+    let folder = folder_with_cards(vec![
+        card("1", "vol@example.be", false),
+        card("2", "weg@example.be", false),
+        card("3", "goed@example.be", false),
+    ]);
+    let result = send_wrapped_mails(
+        &mail_input(&folder, "app-wachtwoord", false),
+        &mail.smtp,
+        Duration::ZERO,
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(result.stopped, None);
+    assert_eq!(result.sent, 1);
+    assert_eq!(result.failed.len(), 2);
+    let received = mail.received();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].to, vec!["goed@example.be"]);
+    let manifest = read_manifest(&folder).unwrap();
+    assert!(manifest.cards[0].error.is_some());
+    assert!(manifest.cards[1].error.is_some());
+    assert!(manifest.cards[2].sent_at.is_some());
+    let _ = fs::remove_dir_all(&folder);
 }

@@ -322,7 +322,6 @@ fn stopping_reason(error: &lettre::transport::smtp::Error) -> Option<String> {
     let text = error.to_string();
     let lower = text.to_lowercase();
     if error.status().is_some_and(|s| s.to_string() == "535")
-        || lower.contains("535")
         || lower.contains("authentication")
         || lower.contains("invalid login")
         || lower.contains("username and password not accepted")
@@ -331,6 +330,10 @@ fn stopping_reason(error: &lettre::transport::smtp::Error) -> Option<String> {
             "Wachtwoord of adres klopt niet. Gebruik een app-wachtwoord van Google, niet het gewone wachtwoord."
                 .into(),
         );
+    }
+    // A full inbox or an unknown address only concerns this runner, even when it says "quota".
+    if error.status().is_some() && recipient_mailbox_error(&text) {
+        return None;
     }
     if lower.contains("quota") || lower.contains("limit") {
         return Some(
@@ -351,6 +354,20 @@ fn stopping_reason(error: &lettre::transport::smtp::Error) -> Option<String> {
         );
     }
     None
+}
+
+/// RFC 3463 enhanced status X.1.* (address) or X.2.* (mailbox), e.g. "permanent error (552): 5.2.2 …".
+fn recipient_mailbox_error(text: &str) -> bool {
+    let Some((_, message)) = text.split_once("): ") else {
+        return false;
+    };
+    let code = message.split_whitespace().next().unwrap_or("");
+    let mut parts = code.split('.');
+    matches!(
+        (parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some("4" | "5"), Some("1" | "2"), Some(detail), None)
+            if !detail.is_empty() && detail.chars().all(|c| c.is_ascii_digit())
+    )
 }
 
 fn escape_html(text: &str) -> String {
