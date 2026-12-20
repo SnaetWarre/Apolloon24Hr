@@ -130,8 +130,10 @@ fn save_before_repair(path: &Path) -> Result<()> {
         source
             .backup(rusqlite::MAIN_DB, &pending, None)
             .map_err(err)?;
-        let copy =
-            Connection::open_with_flags(&pending, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(err)?;
+        // The copy inherits WAL mode; a lone file keeps read-only opens from leaving -wal/-shm files.
+        let copy = Connection::open(&pending).map_err(err)?;
+        copy.pragma_update(None, "journal_mode", "DELETE")
+            .map_err(err)?;
         let check: String = copy
             .query_row("PRAGMA quick_check", [], |row| row.get(0))
             .map_err(err)?;
@@ -139,7 +141,21 @@ fn save_before_repair(path: &Path) -> Result<()> {
             return Err(format!("Controle van de migratiebackup mislukt: {check}"));
         }
         drop(copy);
-        std::fs::rename(&pending, &backup).map_err(err)
+        // Flushed before the upgrade writes: after a power cut this copy must still be whole.
+        // Opened for writing: Windows refuses to flush a read-only handle.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&pending)
+            .map_err(err)?
+            .sync_all()
+            .map_err(err)?;
+        std::fs::rename(&pending, &backup).map_err(err)?;
+        // Best effort: the copy is whole already, and some mounts refuse to flush a folder.
+        #[cfg(unix)]
+        if let Some(dir) = backup.parent() {
+            let _ = std::fs::File::open(dir).and_then(|dir| dir.sync_all());
+        }
+        Ok(())
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(pending);
@@ -271,4 +287,35 @@ pub(super) fn prepare(path: &Path) -> Result<Option<i64>> {
     }
     transaction.commit().map_err(err)?;
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn upgrade_from_an_older_schema_leaves_only_the_pre_repair_copy_beside_the_database() {
+        let root = std::env::temp_dir().join(format!("apolloon-pre-repair-{}", super::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("app.db");
+        let old = super::Connection::open(&path).unwrap();
+        old.pragma_update(None, "journal_mode", "WAL").unwrap();
+        old.execute_batch(include_str!("../schema.sql")).unwrap();
+        old.execute_batch(
+            "PRAGMA user_version=16; INSERT INTO settings VALUES('schema_version','16');",
+        )
+        .unwrap();
+        drop(old);
+        assert_eq!(super::prepare(&path).unwrap(), None);
+        let mut files: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| !name.starts_with("app.db"))
+            .collect();
+        files.sort();
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert!(files[0].starts_with("app.pre-repair-") && files[0].ends_with(".sqlite"));
+        // Header bytes 18 and 19 are 1 for rollback journal mode and 2 for WAL.
+        let header = std::fs::read(root.join(&files[0])).unwrap();
+        assert_eq!(&header[18..20], &[1, 1]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

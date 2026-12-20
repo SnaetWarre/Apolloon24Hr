@@ -81,7 +81,9 @@ pub fn create_reason(database: &Path, reason: &str) -> Result<Value> {
         source
             .backup(rusqlite::MAIN_DB, &temporary, None)
             .map_err(err)?;
-        let copy = Connection::open_with_flags(&temporary, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        // The copy inherits WAL mode; a lone file keeps read-only opens from leaving -wal/-shm files.
+        let copy = Connection::open(&temporary).map_err(err)?;
+        copy.pragma_update(None, "journal_mode", "DELETE")
             .map_err(err)?;
         let check: String = copy
             .query_row("PRAGMA quick_check", [], |r| r.get(0))
@@ -101,7 +103,11 @@ pub fn create_reason(database: &Path, reason: &str) -> Result<Value> {
         }
         drop(violations);
         drop(copy);
-        std::fs::File::open(&temporary)
+        // Windows refuses to flush a handle opened read-only (FlushFileBuffers
+        // needs write access), so open the copy for writing to flush it.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&temporary)
             .map_err(err)?
             .sync_all()
             .map_err(err)?;
@@ -169,6 +175,24 @@ mod tests {
         assert_eq!(preview(&path, name).unwrap()["runners"], 1);
         assert_eq!(list(&path).unwrap().as_array().unwrap().len(), 1);
         assert!(preview(&path, "../app.db").is_err());
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn backup_and_preview_leave_only_the_backup_file() {
+        let root = std::env::temp_dir().join(format!("apolloon-backup-files-{}", id()));
+        let path = root.join("app.db");
+        let mut db = Db::open(&path).unwrap();
+        db.mutation("runners.create", &json!({"name":"A"})).unwrap();
+        let name = create(&path).unwrap()["fileName"].as_str().unwrap().to_owned();
+        preview(&path, &name).unwrap();
+        crate::recovery::read(&file(&path, &name).unwrap()).unwrap();
+        let mut files: Vec<_> = std::fs::read_dir(root.join("backups"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        files.sort();
+        assert_eq!(files, vec![name]);
         drop(db);
         std::fs::remove_dir_all(root).unwrap();
     }
