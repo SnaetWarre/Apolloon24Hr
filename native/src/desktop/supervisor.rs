@@ -336,6 +336,40 @@ mod tests {
 
     /// Runs twice: as the test, and as the server stand-in the test starts.
     #[test]
+    fn the_server_keeps_running_when_it_prints_after_its_window_is_gone() {
+        const STAND_IN: &str = "APOLLOON_TEST_PRINT_AFTER_WINDOW";
+        if let Some(log) = std::env::var_os(STAND_IN) {
+            exit_on_panic();
+            keep_output(Path::new(&log));
+            // The window is gone once its end of the output pipes closed.
+            let _ = std::io::stdin().read(&mut [0]);
+            eprintln!("Bijwerken vanaf de hoofdlaptop mislukt");
+            std::process::exit(0);
+        }
+        let log = std::env::temp_dir().join(format!("apolloon-orphan-{}.log", uuid::Uuid::new_v4()));
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "desktop::supervisor::tests::the_server_keeps_running_when_it_prints_after_its_window_is_gone",
+                "--nocapture",
+            ])
+            .env(STAND_IN, &log)
+            .stdin(Stdio::piped())
+            // The test harness reports on stdout; the pipe to the window is stderr here.
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stderr.take());
+        child.stdin.take().unwrap().write_all(b"x").unwrap();
+        let status = child.wait().unwrap();
+        assert!(status.success(), "the server ended with {status:?}");
+        assert!(std::fs::read_to_string(&log).unwrap().contains("Bijwerken vanaf de hoofdlaptop mislukt"));
+        std::fs::remove_file(log).unwrap();
+    }
+
+    /// Runs twice: as the test, and as the server stand-in the test starts.
+    #[test]
     fn a_panic_under_the_database_lock_ends_the_server_process() {
         const STAND_IN: &str = "APOLLOON_TEST_PANIC_UNDER_LOCK";
         if std::env::var_os(STAND_IN).is_some() {
@@ -405,6 +439,7 @@ pub fn follow_lifeline() {
             use super::window_watchdog::{ParentWindow, Signal, observe, parent_signals};
             let parent = ParentWindow::open(window);
             if observe(parent_signals(), || parent.terminate()) == Signal::Lost {
+                keep_output(&server_log());
                 recover_window(window.to_string());
             }
             std::process::exit(0);
@@ -412,6 +447,49 @@ pub fn follow_lifeline() {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
         std::process::exit(0);
     });
+}
+
+/// The `server.log` the window shows, as it told the server at start.
+#[cfg(feature = "desktop")]
+fn server_log() -> std::path::PathBuf {
+    std::env::var_os("APOLLOON_SERVER_LOG")
+        .map(Into::into)
+        .unwrap_or_else(|| super::paths().data.join("server.log"))
+}
+
+/// The lost window read this server's stdout and stderr; nobody does now. A print to a pipe
+/// nobody reads fails, and a failed `eprintln!` panics, which ends the server mid-race. Its
+/// output goes to the log file from here on.
+#[cfg(any(test, feature = "desktop"))]
+fn keep_output(log: &Path) {
+    let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(log) else {
+        return;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: dup2 only swaps which file descriptors 1 and 2 refer to.
+        unsafe {
+            libc::dup2(file.as_raw_fd(), libc::STDOUT_FILENO);
+            libc::dup2(file.as_raw_fd(), libc::STDERR_FILENO);
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::IntoRawHandle;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn SetStdHandle(id: u32, handle: *mut std::ffi::c_void) -> i32;
+        }
+        const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+        const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+        // The handle stays open for the rest of the process; std reads it on every print.
+        let handle = file.into_raw_handle();
+        unsafe {
+            SetStdHandle(STD_OUTPUT_HANDLE, handle);
+            SetStdHandle(STD_ERROR_HANDLE, handle);
+        }
+    }
 }
 
 #[cfg(feature = "desktop")]
@@ -430,7 +508,7 @@ fn recover_window(mut previous: String) {
         let log = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(super::paths().data.join("server.log"));
+            .open(server_log());
         let stderr = log.map(Stdio::from).unwrap_or_else(|_| Stdio::null());
         let child = Command::new(&exe)
             .env_remove("APOLLOON_SUPERVISED")
