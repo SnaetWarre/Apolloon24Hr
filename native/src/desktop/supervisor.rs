@@ -413,35 +413,66 @@ mod tests {
         assert!(!status.success());
     }
 
-    /// Runs twice: as the test, and as the server stand-in the test starts.
+    /// Runs recover_window in a server stand-in, as follow_lifeline does once the window is
+    /// lost: the server ends when it returns. `exe` is the path the lost window ran from.
     #[cfg(feature = "desktop")]
-    #[test]
-    fn the_server_keeps_running_when_its_replacement_window_fails_to_start() {
-        const STAND_IN: &str = "APOLLOON_TEST_WINDOW_FAILS_TO_START";
-        if let Some(missing) = std::env::var_os(STAND_IN) {
-            // As follow_lifeline does once the window is lost: the server ends when this returns.
-            recover_window(Path::new(&missing), "1".into());
+    fn recovering_server(test: &str, exe: &Path, data: &Path) -> std::process::Child {
+        const STAND_IN: &str = "APOLLOON_TEST_RECOVER_WINDOW";
+        if let Some(exe) = std::env::var_os(STAND_IN) {
+            recover_window(Path::new(&exe), "1".into());
             std::process::exit(0);
         }
-        let dir = std::env::temp_dir().join(format!("apolloon-recover-{}", uuid::Uuid::new_v4()));
-        let mut child = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "desktop::supervisor::tests::the_server_keeps_running_when_its_replacement_window_fails_to_start",
-            ])
-            // An update replaced the executable, so the old path no longer starts.
-            .env(STAND_IN, dir.join("apolloon-native (deleted)"))
-            .env("APOLLOON_NATIVE_DATA", dir.join("app.db"))
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("desktop::supervisor::tests::{test}")])
+            .env(STAND_IN, exe)
+            .env("APOLLOON_NATIVE_DATA", data.join("app.db"))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .unwrap();
+            .unwrap()
+    }
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn the_server_keeps_running_when_its_replacement_window_fails_to_start() {
+        let dir = std::env::temp_dir().join(format!("apolloon-recover-{}", uuid::Uuid::new_v4()));
+        let mut server = recovering_server(
+            "the_server_keeps_running_when_its_replacement_window_fails_to_start",
+            &dir.join("apolloon-native"),
+            &dir,
+        );
         std::thread::sleep(Duration::from_secs(3));
-        let ended = child.try_wait().unwrap();
-        let _ = child.kill();
-        let _ = child.wait();
+        let ended = server.try_wait().unwrap();
+        let _ = server.kill();
+        let _ = server.wait();
         let _ = std::fs::remove_dir_all(dir);
         assert_eq!(ended, None, "the server ended when its replacement window failed to start");
+    }
+
+    #[cfg(all(feature = "desktop", unix))]
+    #[test]
+    fn the_replacement_window_starts_from_the_updated_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("apolloon-recover-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let installed = dir.join("apolloon-native");
+        std::fs::write(&installed, "#!/bin/sh\ntouch \"$0.started\"\n").unwrap();
+        std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Linux names the file the window ran from like this once an update replaced it.
+        let mut server = recovering_server(
+            "the_replacement_window_starts_from_the_updated_executable",
+            &dir.join("apolloon-native (deleted)"),
+            &dir,
+        );
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while server.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = server.kill();
+        let _ = server.wait();
+        let started = dir.join("apolloon-native.started").exists();
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(started, "the replacement window did not start from the updated executable");
     }
 }
 
@@ -528,6 +559,10 @@ fn keep_output(log: &Path) {
 #[cfg(feature = "desktop")]
 fn recover_window(exe: &Path, mut previous: String) {
     use super::window_watchdog::{attached_signals, observe};
+    // After an in-place update Linux names the running file "apolloon-native (deleted)".
+    // Start the installed one, as the update relaunch does.
+    let exe = exe.with_file_name(if cfg!(windows) { "apolloon-native.exe" } else { "apolloon-native" });
+    let mut last_error = String::new();
     let mut crashes = Vec::new();
     loop {
         let now = Instant::now();
@@ -542,7 +577,7 @@ fn recover_window(exe: &Path, mut previous: String) {
             .append(true)
             .open(server_log());
         let stderr = log.map(Stdio::from).unwrap_or_else(|_| Stdio::null());
-        let child = Command::new(exe)
+        let child = Command::new(&exe)
             .env_remove("APOLLOON_SUPERVISED")
             .env_remove("APOLLOON_WINDOW_PID")
             .env("APOLLOON_ATTACHED_SERVER", std::process::id().to_string())
@@ -551,12 +586,15 @@ fn recover_window(exe: &Path, mut previous: String) {
             .stdout(Stdio::piped())
             .stderr(stderr)
             .spawn();
-        // The server must outlive a window that cannot start (an update replaced the
-        // executable, no free handles): it keeps serving the race and tries again.
+        // The server must outlive a window that cannot start: it keeps serving the race and
+        // tries again. Stderr may still be the lost window's pipe, so the note must not panic.
         let mut child = match child {
             Ok(child) => child,
             Err(error) => {
-                eprintln!("Replacement window did not start: {error}");
+                if error.to_string() != last_error {
+                    last_error = error.to_string();
+                    let _ = writeln!(std::io::stderr(), "Replacement window did not start: {error}");
+                }
                 continue;
             }
         };
