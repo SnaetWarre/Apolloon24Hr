@@ -369,11 +369,12 @@ impl Db {
                 && email
                     .split('@')
                     .all(|s| !s.is_empty() && !s.chars().any(char::is_whitespace));
+            let (email, key) = (email.to_lowercase(), canonical(&name));
             all.iter()
                 .find(|(r, p)| {
                     usable
-                        && text(&p["email"]).to_lowercase() == email.to_lowercase()
-                        && canonical(text(&r["name"])) == canonical(&name)
+                        && text(&p["email"]).to_lowercase() == email
+                        && canonical(text(&r["name"])) == key
                 })
                 .map(|(r, _)| r)
                 .or_else(|| {
