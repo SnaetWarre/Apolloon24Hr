@@ -272,17 +272,23 @@ mod tests {
                 // A Timing press arriving while the panel refreshes waits for the lock.
                 let reader = { let db = db.clone(); let input = input.clone(); std::thread::spawn(move || for _ in 0..20 { std::hint::black_box(db.lock().unwrap().activity(&input).unwrap()); }) };
                 let mut waits = Vec::new();
-                while !reader.is_finished() {
+                loop {
                     let start = Instant::now();
                     drop(db.lock().unwrap());
                     waits.push(start.elapsed());
+                    if reader.is_finished() {
+                        break;
+                    }
                     std::thread::sleep(Duration::from_millis(3));
                 }
                 reader.join().unwrap();
                 waits.sort();
                 println!("rows={size} {label}: hold max {:.2} ms, press wait p50 {:.2} ms max {:.2} ms", hold.as_secs_f64()*1e3, waits[waits.len()/2].as_secs_f64()*1e3, waits.last().unwrap().as_secs_f64()*1e3);
             }
-            let _ = std::fs::remove_file(&path);
+            drop(db);
+            for suffix in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+            }
         }
     }
     #[test]
