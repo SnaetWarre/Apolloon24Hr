@@ -313,3 +313,50 @@ fn a_slow_disk_does_not_hold_up_a_press_right_after_the_last_one() {
         same_heads(&[&a, &b, &c]) && a.count("SELECT COUNT(*) AS n FROM laps") == 1
     });
 }
+
+/// The cut-off Timing laptop goes on alone for a press while a screen reads its status. Reading
+/// the status holds Beheer's notes and asks for the voting state next; going on alone takes the
+/// notes last, and must not still hold the voting state then, or both wait for good.
+#[test]
+fn going_on_alone_for_a_press_does_not_lock_up_a_status_read() {
+    let _serial = serial();
+    let dir = Dir::new();
+    let (a, _b, c) = linked_three(&dir);
+    a.act("runners.create", json!({"name":"Wout","status":"waiting"}))
+        .unwrap();
+    c.act("cluster.openTiming", json!({"takeOver": false}))
+        .unwrap();
+    wait_until("C times", Duration::from_secs(5), || c.node.times_here());
+    c.node
+        .isolated
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    // A status read halfway: it holds the notes.
+    let notes = c.node.notes.lock().unwrap();
+    let node = c.node.clone();
+    let alone = std::thread::spawn(move || node.press_goes_alone());
+    let rank = |s: &TestServer| {
+        crate::cluster::log::json_setting(&s.db.lock().unwrap(), "cluster_split_json")["rank"]
+            .as_i64()
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while rank(&c) != Some(1) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    // The status read asks for the voting state next.
+    let (sent, raft_taken) = std::sync::mpsc::channel();
+    let node = c.node.clone();
+    let reader = std::thread::spawn(move || {
+        let _st = node.raft.lock().unwrap();
+        let _ = sent.send(());
+    });
+    let taken = raft_taken.recv_timeout(Duration::from_secs(5));
+    // Let go before anything can fail, so a failure reports itself and not a poisoned lock.
+    drop(notes);
+    assert!(alone.join().unwrap(), "C did not go on alone");
+    reader.join().unwrap();
+    assert_eq!(rank(&c), Some(1), "C did not store going on alone");
+    assert!(
+        taken.is_ok(),
+        "going on alone held the voting state while it waited for the notes"
+    );
+}

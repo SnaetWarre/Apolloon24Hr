@@ -559,11 +559,10 @@ impl Node {
         });
         let nearby = self.nearby_groups(&group);
         let waiting = self.auto_link_waiting(&nearby);
+        // Never the raft state while holding the notes: going on alone takes them the other way round.
+        let resync_problem = self.raft.lock().unwrap().resync_problem.clone();
         let notes = self.notes.lock().unwrap();
-        let last_error = notes
-            .follow_error
-            .clone()
-            .or_else(|| self.raft.lock().unwrap().resync_problem.clone());
+        let last_error = notes.follow_error.clone().or(resync_problem);
         let notice = notes.rejoined.clone();
         drop(notes);
         let db = self.db.lock().unwrap();
