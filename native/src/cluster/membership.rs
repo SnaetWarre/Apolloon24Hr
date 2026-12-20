@@ -266,7 +266,7 @@ impl Node {
             .unwrap_or_else(|| automatic_origin(&self.cfg.name));
         let name = self.cfg.name.clone();
         let _writing = self.writing.lock().unwrap();
-        let Some((_leading, mut db)) = self.lead_db() else {
+        let Some((leading, mut db)) = self.lead_db() else {
             return Err(BUSY_MESSAGE.into());
         };
         log::record(&mut db, "cluster.continueAlone", None, |db| {
@@ -311,7 +311,9 @@ impl Node {
             )?;
             Ok(Value::Null)
         })?;
+        // A status read takes the notes before the voting state (lock order: notes, raft).
         drop(db);
+        drop(leading);
         let mut notes = self.notes.lock().unwrap();
         notes.rejoined = None;
         notes.follow_error = None;
