@@ -336,6 +336,40 @@ mod tests {
 
     /// Runs twice: as the test, and as the server stand-in the test starts.
     #[test]
+    fn the_server_keeps_running_when_it_prints_after_its_window_is_gone() {
+        const STAND_IN: &str = "APOLLOON_TEST_PRINT_AFTER_WINDOW";
+        if let Some(log) = std::env::var_os(STAND_IN) {
+            exit_on_panic();
+            keep_output(Path::new(&log));
+            // The window is gone once its end of the output pipes closed.
+            let _ = std::io::stdin().read(&mut [0]);
+            eprintln!("Bijwerken vanaf de hoofdlaptop mislukt");
+            std::process::exit(0);
+        }
+        let log = std::env::temp_dir().join(format!("apolloon-orphan-{}.log", uuid::Uuid::new_v4()));
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "desktop::supervisor::tests::the_server_keeps_running_when_it_prints_after_its_window_is_gone",
+                "--nocapture",
+            ])
+            .env(STAND_IN, &log)
+            .stdin(Stdio::piped())
+            // The test harness reports on stdout; the pipe to the window is stderr here.
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stderr.take());
+        child.stdin.take().unwrap().write_all(b"x").unwrap();
+        let status = child.wait().unwrap();
+        assert!(status.success(), "the server ended with {status:?}");
+        assert!(std::fs::read_to_string(&log).unwrap().contains("Bijwerken vanaf de hoofdlaptop mislukt"));
+        std::fs::remove_file(log).unwrap();
+    }
+
+    /// Runs twice: as the test, and as the server stand-in the test starts.
+    #[test]
     fn a_panic_under_the_database_lock_ends_the_server_process() {
         const STAND_IN: &str = "APOLLOON_TEST_PANIC_UNDER_LOCK";
         if std::env::var_os(STAND_IN).is_some() {
@@ -378,6 +412,68 @@ mod tests {
         // The supervisor restarts the server after any exit it did not ask for.
         assert!(!status.success());
     }
+
+    /// Runs recover_window in a server stand-in, as follow_lifeline does once the window is
+    /// lost: the server ends when it returns. `exe` is the path the lost window ran from.
+    #[cfg(feature = "desktop")]
+    fn recovering_server(test: &str, exe: &Path, data: &Path) -> std::process::Child {
+        const STAND_IN: &str = "APOLLOON_TEST_RECOVER_WINDOW";
+        if let Some(exe) = std::env::var_os(STAND_IN) {
+            recover_window(Path::new(&exe), "1".into());
+            std::process::exit(0);
+        }
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("desktop::supervisor::tests::{test}")])
+            .env(STAND_IN, exe)
+            .env("APOLLOON_NATIVE_DATA", data.join("app.db"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn the_server_keeps_running_when_its_replacement_window_fails_to_start() {
+        let dir = std::env::temp_dir().join(format!("apolloon-recover-{}", uuid::Uuid::new_v4()));
+        let mut server = recovering_server(
+            "the_server_keeps_running_when_its_replacement_window_fails_to_start",
+            &dir.join("apolloon-native"),
+            &dir,
+        );
+        std::thread::sleep(Duration::from_secs(3));
+        let ended = server.try_wait().unwrap();
+        let _ = server.kill();
+        let _ = server.wait();
+        let _ = std::fs::remove_dir_all(dir);
+        assert_eq!(ended, None, "the server ended when its replacement window failed to start");
+    }
+
+    #[cfg(all(feature = "desktop", unix))]
+    #[test]
+    fn the_replacement_window_starts_from_the_updated_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("apolloon-recover-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let installed = dir.join("apolloon-native");
+        std::fs::write(&installed, "#!/bin/sh\ntouch \"$0.started\"\n").unwrap();
+        std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Linux names the file the window ran from like this once an update replaced it.
+        let mut server = recovering_server(
+            "the_replacement_window_starts_from_the_updated_executable",
+            &dir.join("apolloon-native (deleted)"),
+            &dir,
+        );
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while server.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = server.kill();
+        let _ = server.wait();
+        let started = dir.join("apolloon-native.started").exists();
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(started, "the replacement window did not start from the updated executable");
+    }
 }
 
 /// Ends the server process on any panic. A panic that only unwinds its own thread can leave the
@@ -405,7 +501,10 @@ pub fn follow_lifeline() {
             use super::window_watchdog::{ParentWindow, Signal, observe, parent_signals};
             let parent = ParentWindow::open(window);
             if observe(parent_signals(), || parent.terminate()) == Signal::Lost {
-                recover_window(window.to_string());
+                keep_output(&server_log());
+                if let Ok(exe) = std::env::current_exe() {
+                    recover_window(&exe, window.to_string());
+                }
             }
             std::process::exit(0);
         }
@@ -414,10 +513,56 @@ pub fn follow_lifeline() {
     });
 }
 
+/// The `server.log` the window shows, as it told the server at start.
 #[cfg(feature = "desktop")]
-fn recover_window(mut previous: String) {
+fn server_log() -> std::path::PathBuf {
+    std::env::var_os("APOLLOON_SERVER_LOG")
+        .map(Into::into)
+        .unwrap_or_else(|| super::paths().data.join("server.log"))
+}
+
+/// The lost window read this server's stdout and stderr; nobody does now. A print to a pipe
+/// nobody reads fails, and a failed `eprintln!` panics, which ends the server mid-race. Its
+/// output goes to the log file from here on.
+#[cfg(any(test, feature = "desktop"))]
+fn keep_output(log: &Path) {
+    let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(log) else {
+        return;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: dup2 only swaps which file descriptors 1 and 2 refer to.
+        unsafe {
+            libc::dup2(file.as_raw_fd(), libc::STDOUT_FILENO);
+            libc::dup2(file.as_raw_fd(), libc::STDERR_FILENO);
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::IntoRawHandle;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn SetStdHandle(id: u32, handle: *mut std::ffi::c_void) -> i32;
+        }
+        const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+        const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+        // The handle stays open for the rest of the process; std reads it on every print.
+        let handle = file.into_raw_handle();
+        unsafe {
+            SetStdHandle(STD_OUTPUT_HANDLE, handle);
+            SetStdHandle(STD_ERROR_HANDLE, handle);
+        }
+    }
+}
+
+#[cfg(feature = "desktop")]
+fn recover_window(exe: &Path, mut previous: String) {
     use super::window_watchdog::{attached_signals, observe};
-    let Ok(exe) = std::env::current_exe() else { return };
+    // After an in-place update Linux names the running file "apolloon-native (deleted)".
+    // Start the installed one, as the update relaunch does.
+    let exe = exe.with_file_name(if cfg!(windows) { "apolloon-native.exe" } else { "apolloon-native" });
+    let mut last_error = String::new();
     let mut crashes = Vec::new();
     loop {
         let now = Instant::now();
@@ -430,7 +575,7 @@ fn recover_window(mut previous: String) {
         let log = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(super::paths().data.join("server.log"));
+            .open(server_log());
         let stderr = log.map(Stdio::from).unwrap_or_else(|_| Stdio::null());
         let child = Command::new(&exe)
             .env_remove("APOLLOON_SUPERVISED")
@@ -441,7 +586,18 @@ fn recover_window(mut previous: String) {
             .stdout(Stdio::piped())
             .stderr(stderr)
             .spawn();
-        let Ok(mut child) = child else { return };
+        // The server must outlive a window that cannot start: it keeps serving the race and
+        // tries again. Stderr may still be the lost window's pipe, so the note must not panic.
+        let mut child = match child {
+            Ok(child) => child,
+            Err(error) => {
+                if error.to_string() != last_error {
+                    last_error = error.to_string();
+                    let _ = writeln!(std::io::stderr(), "Replacement window did not start: {error}");
+                }
+                continue;
+            }
+        };
         previous = child.id().to_string();
         // Hold the pipe open while the server lives. If the server stops, the replacement
         // window can take ownership of a new server without closing.
