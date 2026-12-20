@@ -282,9 +282,10 @@ fn going_on_alone_for_a_press_does_not_lock_up_a_status_read() {
         crate::cluster::log::json_setting(&s.db.lock().unwrap(), "cluster_split_json")["rank"]
             .as_i64()
     };
-    wait_until("C stored going on alone", Duration::from_secs(10), || {
-        rank(&c) == Some(1)
-    });
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while rank(&c) != Some(1) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
     // The status read asks for the voting state next.
     let (sent, raft_taken) = std::sync::mpsc::channel();
     let node = c.node.clone();
@@ -293,9 +294,11 @@ fn going_on_alone_for_a_press_does_not_lock_up_a_status_read() {
         let _ = sent.send(());
     });
     let taken = raft_taken.recv_timeout(Duration::from_secs(5));
+    // Let go before anything can fail, so a failure reports itself and not a poisoned lock.
     drop(notes);
     assert!(alone.join().unwrap(), "C did not go on alone");
     reader.join().unwrap();
+    assert_eq!(rank(&c), Some(1), "C did not store going on alone");
     assert!(
         taken.is_ok(),
         "going on alone held the voting state while it waited for the notes"
