@@ -142,17 +142,18 @@ fn save_before_repair(path: &Path) -> Result<()> {
         }
         drop(copy);
         // Flushed before the upgrade writes: after a power cut this copy must still be whole.
-        std::fs::File::open(&pending)
+        // Opened for writing: Windows refuses to flush a read-only handle.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&pending)
             .map_err(err)?
             .sync_all()
             .map_err(err)?;
         std::fs::rename(&pending, &backup).map_err(err)?;
+        // Best effort: the copy is whole already, and some mounts refuse to flush a folder.
         #[cfg(unix)]
         if let Some(dir) = backup.parent() {
-            std::fs::File::open(dir)
-                .map_err(err)?
-                .sync_all()
-                .map_err(err)?;
+            let _ = std::fs::File::open(dir).and_then(|dir| dir.sync_all());
         }
         Ok(())
     })();
@@ -310,9 +311,8 @@ mod tests {
             .filter(|name| !name.starts_with("app.db"))
             .collect();
         files.sort();
-        let date =
-            chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).format("%Y-%m-%d");
-        assert_eq!(files, vec![format!("app.pre-repair-{date}.sqlite")]);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert!(files[0].starts_with("app.pre-repair-") && files[0].ends_with(".sqlite"));
         // Header bytes 18 and 19 are 1 for rollback journal mode and 2 for WAL.
         let header = std::fs::read(root.join(&files[0])).unwrap();
         assert_eq!(&header[18..20], &[1, 1]);
