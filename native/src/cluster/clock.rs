@@ -38,7 +38,15 @@ impl Samples {
             return None;
         }
         let mut samples = self.0.lock().unwrap();
-        samples.push((reference_now - (sent_at + round_trip / 2), round_trip));
+        let sample = (reference_now - (sent_at + round_trip / 2), round_trip);
+        // Each sample puts the offset within half its round trip. One that cannot agree with the
+        // best so far means a clock stepped (NTP, sleep and wake): the older samples are wrong now.
+        if let Some(best) = samples.iter().min_by_key(|s| s.1)
+            && (sample.0 - best.0).abs() > (sample.1 + best.1) / 2 + CLOCK_STEP_MS
+        {
+            samples.clear();
+        }
+        samples.push(sample);
         if samples.len() > SAMPLE_COUNT {
             samples.remove(0);
         }
@@ -57,7 +65,23 @@ mod tests {
         let samples = super::Samples::default();
         assert_eq!(samples.observe(0, 10_500, 10_000, 10_010), Some(495));
         // A slower sample does not move it; a 1 ms difference is noise.
-        assert_eq!(samples.observe(495, 20_900, 20_000, 20_200), None);
+        assert_eq!(samples.observe(495, 20_600, 20_000, 20_200), None);
         assert_eq!(samples.observe(495, 30_496, 30_000, 30_000), None);
+    }
+
+    #[test]
+    fn a_clock_step_on_this_laptop_moves_the_offset_at_the_next_sample() {
+        let samples = super::Samples::default();
+        let mut offset = 0;
+        for i in 0..16 {
+            let sent = i * 2_000;
+            if let Some(next) = samples.observe(offset, sent + 1, sent, sent + 2) {
+                offset = next;
+            }
+        }
+        assert_eq!(offset, 0);
+        // This laptop's clock steps back a minute (NTP, sleep and wake); the leader's does not.
+        let sent = 32_000 - 60_000;
+        assert_eq!(samples.observe(offset, 32_001, sent, sent + 2), Some(60_000));
     }
 }
