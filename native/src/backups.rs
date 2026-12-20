@@ -103,7 +103,11 @@ pub fn create_reason(database: &Path, reason: &str) -> Result<Value> {
         }
         drop(violations);
         drop(copy);
-        std::fs::File::open(&temporary)
+        // Windows refuses to flush a handle opened read-only (FlushFileBuffers
+        // needs write access), so open the copy for writing to flush it.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&temporary)
             .map_err(err)?
             .sync_all()
             .map_err(err)?;
