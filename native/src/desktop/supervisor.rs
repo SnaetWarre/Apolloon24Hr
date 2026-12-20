@@ -439,7 +439,7 @@ pub fn follow_lifeline() {
             use super::window_watchdog::{ParentWindow, Signal, observe, parent_signals};
             let parent = ParentWindow::open(window);
             if observe(parent_signals(), || parent.terminate()) == Signal::Lost {
-                keep_output(&super::paths().data.join("server.log"));
+                keep_output(&server_log());
                 recover_window(window.to_string());
             }
             std::process::exit(0);
@@ -449,9 +449,18 @@ pub fn follow_lifeline() {
     });
 }
 
+/// The `server.log` the window shows, as it told the server at start.
+#[cfg(feature = "desktop")]
+fn server_log() -> std::path::PathBuf {
+    std::env::var_os("APOLLOON_SERVER_LOG")
+        .map(Into::into)
+        .unwrap_or_else(|| super::paths().data.join("server.log"))
+}
+
 /// The lost window read this server's stdout and stderr; nobody does now. A print to a pipe
 /// nobody reads fails, and a failed `eprintln!` panics, which ends the server mid-race. Its
 /// output goes to the log file from here on.
+#[cfg(any(test, feature = "desktop"))]
 fn keep_output(log: &Path) {
     let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(log) else {
         return;
@@ -499,7 +508,7 @@ fn recover_window(mut previous: String) {
         let log = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(super::paths().data.join("server.log"));
+            .open(server_log());
         let stderr = log.map(Stdio::from).unwrap_or_else(|_| Stdio::null());
         let child = Command::new(&exe)
             .env_remove("APOLLOON_SUPERVISED")

@@ -219,6 +219,12 @@ pub fn boot() -> bool {
         "APOLLOON_NATIVE_DATA".into(),
         paths.db.display().to_string(),
     );
+    // The server's data folder is the database's folder, which in a packaged app is not
+    // where the window keeps server.log.
+    env.insert(
+        "APOLLOON_SERVER_LOG".into(),
+        paths.data.join("server.log").display().to_string(),
+    );
     env.insert("APOLLOON_APP_VERSION".into(), version().into());
     let web = config::current_web_dir();
     let web = if web.is_absolute() {
