@@ -308,8 +308,9 @@ impl Node {
             for lap in log::handoff_laps(std::slice::from_ref(&prepared.entry)) {
                 crate::latency::emit("replica_send", &lap, Some(&lap));
             }
-            // Each laptop that holds everything before the press gets it at once; the usual
-            // rounds bring it to the others.
+            // Each laptop gets it at once, also one this leader has not heard back from about
+            // the last write yet: one that holds everything before the press stores it, one
+            // that does not refuses it, and the usual rounds bring it there.
             for member in self.others() {
                 let request = self.append_request(
                     &st,
@@ -320,9 +321,7 @@ impl Node {
                     vec![prepared.entry.clone()],
                     false,
                 );
-                if !prepared.voters.contains(&member.host_id)
-                    || st.progress.get(&member.host_id).and_then(|p| p.match_seq) != Some(head.seq)
-                {
+                if !prepared.voters.contains(&member.host_id) {
                     continue;
                 }
                 let (node, answers) = (self.arc(), answers.clone());

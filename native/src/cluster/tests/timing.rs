@@ -257,3 +257,52 @@ fn a_press_during_a_takeover_does_not_split_the_group() {
         b.count("SELECT COUNT(*) AS n FROM laps") == 1
     });
 }
+
+/// The leader's disk stalls on a press it sends before it heard back that the others stored
+/// the press before it. They hold everything before this press, so they confirm it at once.
+#[test]
+fn a_slow_disk_does_not_hold_up_a_press_right_after_the_last_one() {
+    let _serial = serial();
+    let dir = Dir::new();
+    // Signs of life only every few seconds, so what the leader last heard stays as it is.
+    let tune = |c: &mut Config| {
+        c.heartbeat = Duration::from_secs(3);
+        c.election_timeout = Duration::from_secs(10);
+    };
+    let (a, b, c) = linked_three_with(&dir, tune);
+    a.act("runners.create", json!({"name":"Wout","status":"waiting"}))
+        .unwrap();
+    assert!(a.node.is_leader());
+    a.act("cluster.openTiming", json!({"takeOver": false})).unwrap();
+    press(&a, "race.handoff").unwrap();
+    wait_until("the start on every laptop", Duration::from_secs(10), || {
+        same_heads(&[&a, &b, &c]) && all_healthy(&[&a, &b, &c])
+    });
+    // A short hiccup on the leader's side: it no longer knows how far the others got.
+    a.node
+        .isolated
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    wait_until("the leader lost track of the others", Duration::from_secs(10), || {
+        a.status()["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["self"] == false)
+            .all(|m| m["caughtUp"] == false)
+    });
+    a.node
+        .isolated
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    *a.node.slow_disk.lock().unwrap() = Duration::from_secs(3);
+    let pressed = Instant::now();
+    press(&a, "race.handoff").unwrap();
+    let took = pressed.elapsed();
+    assert!(took < Duration::from_millis(1_500), "the press took {took:?}");
+    for other in [&b, &c] {
+        assert_eq!(other.count("SELECT COUNT(*) AS n FROM laps"), 1);
+    }
+    *a.node.slow_disk.lock().unwrap() = Duration::ZERO;
+    wait_until("the lap on every laptop", Duration::from_secs(15), || {
+        same_heads(&[&a, &b, &c]) && a.count("SELECT COUNT(*) AS n FROM laps") == 1
+    });
+}
