@@ -412,6 +412,37 @@ mod tests {
         // The supervisor restarts the server after any exit it did not ask for.
         assert!(!status.success());
     }
+
+    /// Runs twice: as the test, and as the server stand-in the test starts.
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn the_server_keeps_running_when_its_replacement_window_fails_to_start() {
+        const STAND_IN: &str = "APOLLOON_TEST_WINDOW_FAILS_TO_START";
+        if let Some(missing) = std::env::var_os(STAND_IN) {
+            // As follow_lifeline does once the window is lost: the server ends when this returns.
+            recover_window(Path::new(&missing), "1".into());
+            std::process::exit(0);
+        }
+        let dir = std::env::temp_dir().join(format!("apolloon-recover-{}", uuid::Uuid::new_v4()));
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "desktop::supervisor::tests::the_server_keeps_running_when_its_replacement_window_fails_to_start",
+            ])
+            // An update replaced the executable, so the old path no longer starts.
+            .env(STAND_IN, dir.join("apolloon-native (deleted)"))
+            .env("APOLLOON_NATIVE_DATA", dir.join("app.db"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_secs(3));
+        let ended = child.try_wait().unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(dir);
+        assert_eq!(ended, None, "the server ended when its replacement window failed to start");
+    }
 }
 
 /// Ends the server process on any panic. A panic that only unwinds its own thread can leave the
@@ -440,7 +471,9 @@ pub fn follow_lifeline() {
             let parent = ParentWindow::open(window);
             if observe(parent_signals(), || parent.terminate()) == Signal::Lost {
                 keep_output(&server_log());
-                recover_window(window.to_string());
+                if let Ok(exe) = std::env::current_exe() {
+                    recover_window(&exe, window.to_string());
+                }
             }
             std::process::exit(0);
         }
@@ -493,9 +526,8 @@ fn keep_output(log: &Path) {
 }
 
 #[cfg(feature = "desktop")]
-fn recover_window(mut previous: String) {
+fn recover_window(exe: &Path, mut previous: String) {
     use super::window_watchdog::{attached_signals, observe};
-    let Ok(exe) = std::env::current_exe() else { return };
     let mut crashes = Vec::new();
     loop {
         let now = Instant::now();
@@ -510,7 +542,7 @@ fn recover_window(mut previous: String) {
             .append(true)
             .open(server_log());
         let stderr = log.map(Stdio::from).unwrap_or_else(|_| Stdio::null());
-        let child = Command::new(&exe)
+        let child = Command::new(exe)
             .env_remove("APOLLOON_SUPERVISED")
             .env_remove("APOLLOON_WINDOW_PID")
             .env("APOLLOON_ATTACHED_SERVER", std::process::id().to_string())
@@ -519,7 +551,15 @@ fn recover_window(mut previous: String) {
             .stdout(Stdio::piped())
             .stderr(stderr)
             .spawn();
-        let Ok(mut child) = child else { return };
+        // The server must outlive a window that cannot start (an update replaced the
+        // executable, no free handles): it keeps serving the race and tries again.
+        let mut child = match child {
+            Ok(child) => child,
+            Err(error) => {
+                eprintln!("Replacement window did not start: {error}");
+                continue;
+            }
+        };
         previous = child.id().to_string();
         // Hold the pipe open while the server lives. If the server stops, the replacement
         // window can take ownership of a new server without closing.
